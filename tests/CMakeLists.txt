@@ -565,6 +565,12 @@ add_test(NAME blueprint_v2_canvas COMMAND tst_blueprint_v2_canvas -o "${CMAKE_CU
 set_tests_properties(blueprint_v2_canvas PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+qt_add_executable(tst_project_history tst_project_history.cpp)
+target_link_libraries(tst_project_history PRIVATE BlueprintEditorCore Qt6::Test)
+add_test(NAME project_history COMMAND tst_project_history)
+set_tests_properties(project_history PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_blueprint_v2_router tst_blueprint_v2_router.cpp)
 target_link_libraries(tst_blueprint_v2_router PRIVATE BlueprintEditorCore Qt6::Test)
 add_test(NAME blueprint_v2_router COMMAND tst_blueprint_v2_router)
@@ -658,7 +664,7 @@ set_tests_properties(review_store PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscr
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # Real Reader integration for single-editor lifecycle, review, workspace and theme tests.
-foreach(single_editor_test IN ITEMS blueprint_persistence workspace_main_integration generation_workflow theme_switch)
+foreach(single_editor_test IN ITEMS blueprint_persistence workspace_main_integration generation_workflow theme_switch project_history)
     target_compile_definitions(tst_${single_editor_test} PRIVATE
         V2_GENERATION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures/p2b-qt-generation"
         V2_READER_ENTRY="${reader_output}/tools/schema-contracts/blueprint-reader-cli.js"

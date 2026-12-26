@@ -28,6 +28,7 @@ public:
         QString providerModel;
         QString providerOrigin;
         bool requireProviderConfirmation = false;
+        ContextGuard beforeApply;
     };
 
     // Legacy constructor: optional review integration disabled; preserves all existing behavior.

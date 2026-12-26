@@ -315,6 +315,9 @@ private:
     bool chooseSaveProjectDirectory();
     void resetProjectGenerationContext();
     QString restoreProjectWorkspace(bool creatingExample = false);
+    bool snapshotProject(const QString &workspace, const QString &name, QString *error);
+    void showProjectHistory();
+    QAction *m_projectHistoryAction = nullptr;
     QString m_outputProjectKey;
     std::unique_ptr<ProjectPaths> m_newPaths;
     QLabel *m_buildSummary = nullptr;
@@ -377,6 +380,8 @@ private:
     QAction *m_stopAction = nullptr;
     QDockWidget *m_buildDock = nullptr;
     QDockWidget *m_workspaceDock = nullptr;
+    // Optional history provider for reviewed repairs and contract-only updates.
+    std::function<bool(const QString &, const QString &, QString *)> m_beforeWorkspaceChange;
     WorkspaceBrowserWidget *m_workspaceBrowser = nullptr;
     QFormLayout *m_buildForm = nullptr;
     QScrollArea *m_buildFormScroll = nullptr;

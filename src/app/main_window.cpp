@@ -1,4 +1,5 @@
 #include "app/project_paths.h"
+#include "app/project_history_dialog.h"
 #include <QClipboard>
 #include <QUuid>
 #include "app/main_window.h"
@@ -550,6 +551,9 @@ MainWindow::MainWindow(GenerationController::ClientFactory factory, QWidget *par
     m_saveProjectAction = addFileAction(tr("Save"), QStringLiteral("saveProjectAction"), QKeySequence::Save);
     m_saveProjectAsAction = addFileAction(tr("Save As..."), QStringLiteral("saveProjectAsAction"), QKeySequence::SaveAs);
     m_saveProjectAsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    m_projectHistoryAction = m_fileMenu->addAction(tr("Project history..."));
+    m_projectHistoryAction->setObjectName("projectHistoryAction");
+    connect(m_projectHistoryAction, &QAction::triggered, this, &MainWindow::showProjectHistory);
     connect(m_saveProjectAction, &QAction::triggered, this, [this] { saveProject(); });
     connect(m_saveProjectAsAction, &QAction::triggered, this, [this] { chooseSaveProjectDirectory(); });
 
@@ -888,6 +892,9 @@ MainWindow::MainWindow(GenerationController::ClientFactory factory, QWidget *par
     m_workspaceDock = new QDockWidget(tr("Workspace Editor"), this);
     m_workspaceDock->setObjectName(QStringLiteral("workspaceEditorDock"));
     m_workspaceBrowser = new WorkspaceBrowserWidget(m_workspaceDock);
+    m_beforeWorkspaceChange = [this](const QString &workspace, const QString &name, QString *error) {
+        return snapshotProject(workspace, name, error);
+    };
     m_workspaceDock->setWidget(m_workspaceBrowser);
     m_workspaceDock->installEventFilter(this);
     addDockWidget(Qt::BottomDockWidgetArea, m_workspaceDock, Qt::Vertical);
@@ -2638,11 +2645,61 @@ void MainWindow::updateModePermissions() {
     updateV2LayoutUi();
 }
 
+bool MainWindow::snapshotProject(const QString &workspace, const QString &name, QString *error)
+{
+    if (isOfflineContext(workspace)) return true;
+    if (!workspace.isEmpty()
+        && !validateV2OutputPath(workspace, false, m_v2Directory, m_v2CanonicalDirectory,
+                                 tr("Generated workspace"), error)) return false;
+    ProjectHistory::Store store(m_v2Directory, workspace, m_v2BaselineSha256);
+    QString reason;
+    if (store.save(name, {}, false, &reason)) return true;
+    return WorkspaceIo::fail(error, tr("Could not save an automatic project version. %1").arg(reason));
+}
+
+void MainWindow::showProjectHistory()
+{
+    if (!m_projectHistoryAction->isEnabled()) return;
+    if (isModified() || m_workspaceBrowser->hasUnsavedChanges()) {
+        const auto message = tr("Save blueprint, layout and source changes before opening project history.");
+        statusBar()->showMessage(message);
+        m_v2View->setOperationStatus(message);
+        return;
+    }
+    const auto workspace = m_workspacePathEdit->text();
+    QString error;
+    if (!workspace.isEmpty()
+        && !validateV2OutputPath(workspace, false, m_v2Directory, m_v2CanonicalDirectory,
+                                 tr("Generated workspace"), &error)) {
+        m_v2View->setOperationStatus(error);
+        return;
+    }
+    const auto current = [this, workspace, epoch = m_projectEpoch, document = m_v2DocumentEpoch] {
+        return m_projectHistoryAction->isEnabled() && !isModified() && !m_workspaceBrowser->hasUnsavedChanges()
+            && workspace == m_workspacePathEdit->text() && epoch == m_projectEpoch && document == m_v2DocumentEpoch;
+    };
+    ProjectHistoryDialog history(m_v2Directory, workspace, m_v2BaselineSha256, current, this);
+    if (history.exec() != QDialog::Accepted || history.restoredBlueprint().isEmpty() || !current()) return;
+    // History never supplies executable plugins or trust declarations. Apply
+    // the same Reader validation and active registry used for the original.
+    startV2ProjectLoad(history.restoredBlueprint(), m_v2Registry);
+}
+
 bool MainWindow::saveProject()
 {
     if(!m_v2Mode||!m_v2Operation.isEmpty()||m_v2Dialog||m_v2Uncertain||!m_v2Baseline["writable"].toBool()||m_v2Edits.isEmpty())return false;
     const QString acceptedSource = v2AcceptedSourceText();
     if (acceptedSource.isEmpty()) return false;
+    // A stale source belongs to the Reader's existing compare-and-save flow.
+    // Do not archive it as if it were the document the user opened.
+    QString historyError;
+    if (verifyV2DiskBlueprintUnchanged(m_v2Directory, m_v2BaselineSourceText, m_v2BaselineSha256, nullptr)
+        && !snapshotProject(m_workspacePathEdit->text(), tr("Before saving the blueprint"), &historyError)) {
+        historyError += tr(" Use Save As to keep the edited blueprint in a new directory.");
+        m_v2View->setOperationStatus(historyError);
+        statusBar()->showMessage(historyError);
+        return false;
+    }
     m_pendingV2SaveSourceText = acceptedSource;
     m_pendingV2SaveExpectedSha256 = WorkspaceIo::sha256(acceptedSource.toUtf8());
     invalidateV2GenerationContext({}, /*clearCompiledPlan=*/true, /*showFeedback=*/false);
@@ -2907,6 +2964,7 @@ void MainWindow::retranslateUi()
     m_planAction->setIconText(tr("Generate"));
     m_runAction->setIconText(tr("Run"));
     m_saveProjectAction->setText(tr("Save"));
+    m_projectHistoryAction->setText(tr("Project history..."));
     m_saveProjectAsAction->setText(tr("Save As..."));
     m_blueprintToolbar->setWindowTitle(tr("Blueprint"));
     m_editMenu->setTitle(tr("Edit"));
@@ -3209,6 +3267,10 @@ void MainWindow::showGenerationPlan()
             || compiled.projectEpoch != m_projectEpoch || compiled.documentEpoch != m_v2DocumentEpoch
             || compiled.semanticEpoch != m_v2SemanticEpoch || workspace != m_workspacePathEdit->text())
             return;
+        if (!snapshotProject(workspace, tr("Before generation"), &error)) {
+            m_v2View->setOperationStatus(error);
+            return;
+        }
         invalidateBuild();
         if (!verifyV2DiskBlueprintUnchanged(compiled.directory, compiled.sourceText, compiled.sourceSha256, &error)
             || !workspaceReady()
@@ -3342,7 +3404,14 @@ void MainWindow::generateNode(const QString &nodeId)
         if (initial == ReviewStore::InitialStatus::HistoryFull || initial == ReviewStore::InitialStatus::PendingBatch)
             pathError = GenerationPlanDialog::initialRequestError(initial);
     }
-    if (!validPath || !pathError.isEmpty()) {
+    // Before the first generation only the blueprint belongs to this project.
+    // Leave any untracked output to the existing scaffold diagnostics.
+    QJsonObject manifest;
+    const bool existing = validPath && QFileInfo::exists(QDir(workspace).filePath("generation-manifest.json"));
+    const bool legacy = existing && WorkspaceIo::loadManifestSnapshot(workspace, manifest, nullptr)
+        && manifest.value("version") == 1;
+    if (!validPath || !pathError.isEmpty()
+        || !snapshotProject(existing && !legacy ? workspace : QString(), tr("Before generation"), &pathError)) {
         m_v2LastGenerationError = pathError;
         statusBar()->showMessage(pathError);
         m_v2View->setOperationStatus(pathError);
@@ -3416,6 +3485,9 @@ void MainWindow::openReviewDialog(const BlueprintDocument &snapshot,
     CandidateReviewDialog::ReviewIntegration integration;
     const auto sessionId = session.id;
     integration.session = std::move(session);
+    integration.beforeApply = [owner, workspace](QString *error) {
+        return owner && owner->snapshotProject(workspace, MainWindow::tr("Before accepting code"), error);
+    };
     // Resuming a review is independent of the queue. Keep the provider the
     // user saw even when the plan is stopped or an initial response was delayed.
     const auto confirmedProvider = v2Session.provider;
@@ -3478,6 +3550,8 @@ void MainWindow::openReviewDialog(const BlueprintDocument &snapshot,
             if (error) *error = MainWindow::tr("AI settings changed. Reopen the generation plan to confirm the provider.");
             return false;
         }
+        if (!owner->snapshotProject(workspace, MainWindow::tr("Before regeneration"), error))
+            return false;
         owner->m_reviewRegenerating = true;
         const bool started = owner->m_generationController->regenerate(
             snapshot, workspace, settings, mode,
@@ -3705,6 +3779,7 @@ void MainWindow::updateGenerationUi()
     m_toolbarBuildAction->setEnabled(canBuild);
     m_buildProjectButton->setEnabled(canBuild);
     m_openProjectFolder->setEnabled(m_v2Mode);
+    m_projectHistoryAction->setEnabled(m_v2Mode && idle && !offline && !m_v2Uncertain && m_v2Operation.isEmpty());
     m_copyProjectPath->setEnabled(m_v2Mode);
     m_exportProjectButton->setEnabled(canBuild);
     m_toolbarExportAction->setEnabled(canBuild);

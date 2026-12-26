@@ -72,6 +72,10 @@ public:
         InitialRevision revision;
         std::optional<ReviewSession> session;
     };
+    // Validate every lineage in a serialized review and expose the previous
+    // source bytes embedded in it, including those absent from the latest session.
+    static std::optional<QVector<QByteArray>> reviewBaselines(const QString &nodeId,
+                                                              const QByteArray &metadata);
     // Reuse the plan's validated manifest and read the review only once. The current
     // session remains available even when starting another lineage is blocked.
     static InitialInspection inspectInitial(const QString &workspace, const QString &nodeId,

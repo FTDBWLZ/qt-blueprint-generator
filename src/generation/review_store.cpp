@@ -983,3 +983,16 @@ bool ReviewStore::isCurrentAnchor(const QString &workspace, const ReviewSession 
     const QString currentHash = current ? sha256(*current) : QString();
     return currentHash == file->baselineSha256;
 }
+
+std::optional<QVector<QByteArray>> ReviewStore::reviewBaselines(const QString &nodeId,
+                                                               const QByteArray &metadata)
+{
+    const auto store = parseStore(nodeId, metadata, nullptr);
+    if (!store) return std::nullopt;
+    QVector<QByteArray> result;
+    for (const auto &lineage : store->lineages)
+        for (const auto &version : lineage.versions)
+            for (const auto &file : version.files)
+                if (file.baselineContent) result.append(*file.baselineContent);
+    return result;
+}

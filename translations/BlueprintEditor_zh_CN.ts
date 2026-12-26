@@ -700,6 +700,14 @@ Read-only snapshot
         <message><source>Cannot read the trusted declaration bundle.</source><translation>无法读取可信声明文件。</translation></message>
         <message><source>Invalid trusted declaration bundle: descriptors and trustedLocks are required.</source><translation>可信声明文件无效：必须包含 descriptors 和 trustedLocks。</translation></message>
         <message><source>Open Project</source><translation>打开工程</translation></message>
+        <message><source>Project history...</source><translation>工程历史…</translation></message>
+        <message><source>Could not save an automatic project version. %1</source><translation>未能自动保存工程版本。%1</translation></message>
+        <message><source>Save blueprint, layout and source changes before opening project history.</source><translation>请先保存蓝图、布局和源码改动，再打开工程历史。</translation></message>
+        <message><source>Before saving the blueprint</source><translation>保存蓝图前</translation></message>
+        <message><source> Use Save As to keep the edited blueprint in a new directory.</source><translation> 可通过“另存为”将已编辑的蓝图保存在新目录。</translation></message>
+        <message><source>Before generation</source><translation>生成前</translation></message>
+        <message><source>Before regeneration</source><translation>重新生成前</translation></message>
+        <message><source>Before accepting code</source><translation>接受代码前</translation></message>
         <message><source>Project folder or blueprint.json</source><translation>工程文件夹或 blueprint.json 文件路径</translation></message>
         <message><source>Choose a folder containing blueprint.json or select the file itself.</source><translation>请选择含有 blueprint.json 的文件夹，或填入该文件的路径。</translation></message>
         <message><source>Choose an existing trusted declaration file or leave the field empty.</source><translation>请选择已有的可信声明文件，或将该项留空。</translation></message>
@@ -891,6 +899,75 @@ Read-only snapshot
         <message><source>Read-only preview — protected external code.</source><translation>只读预览 — 受保护的外部代码。</translation></message>
         <message><source>Read-only preview — protection metadata is unavailable.</source><translation>只读预览 — 保护元数据不可用。</translation></message>
         <message><source> Modified.</source><translation> 已修改。</translation></message>
+    </context>
+    <context>
+        <name>ProjectHistory</name>
+        <message><source>Added %1</source><translation>新增 %1</translation></message>
+        <message><source>Removed %1</source><translation>移除 %1</translation></message>
+        <message><source>Modified %1</source><translation>修改 %1</translation></message>
+        <message><source>Before restore</source><translation>恢复前</translation></message>
+        <message><source>Choose a destination outside the current project, workspace and history folder.</source><translation>请选择当前工程、工作区和历史目录以外的位置。</translation></message>
+        <message><source>Connections</source><translation>连线</translation></message>
+        <message><source>Could not write history. Check free disk space and permissions.</source><translation>无法写入工程历史。请检查磁盘剩余空间和写入权限。</translation></message>
+        <message><source>Give the version a name. Do not put credentials in the name or notes.</source><translation>请填写版本名称。版本名称和备注中不能包含密钥或密码。</translation></message>
+        <message><source>History is busy or read-only. Check permissions and try again.</source><translation>工程历史正被占用或仅可读取。请检查权限后重试。</translation></message>
+        <message><source>History is unreadable, unsafe or damaged. Check the local history folder and permissions.</source><translation>无法安全读取工程历史。请检查本地历史目录、文件完整性和访问权限。</translation></message>
+        <message><source>Nodes</source><translation>节点</translation></message>
+        <message><source>Not enough history space. Delete older named versions and try again.</source><translation>工程历史空间不足。请删除不再需要的手动版本后重试。</translation></message>
+        <message><source>The project or version changed. Refresh the preview and confirm again.</source><translation>工程或版本已变化。请刷新预览并重新确认。</translation></message>
+        <message><source>Units</source><translation>单元</translation></message>
+        <message><source>A version can contain up to 2,048 files, 4 MiB per file and 12 MiB in total.</source><translation>每个版本最多包含 2,048 个文件，每个文件不超过 4 MiB，合计不超过 12 MiB。</translation></message>
+        <message><source>Cannot capture this project. Check the workspace, file permissions, links and generation records.</source><translation>无法创建工程快照。请检查工作区、文件权限、链接和生成记录。</translation></message>
+        <message><source>Could not restore into a new folder. The original project is unchanged.</source><translation>无法将版本恢复到新文件夹。原工程未被改动。</translation></message>
+        <message><source>Possible credentials or non-text content detected. Remove sensitive data before saving a version.</source><translation>发现疑似密钥、密码或非文本内容。请移除敏感内容后再保存版本。</translation></message>
+        <message><source>The blueprint changed on disk. Reopen it before using project history.</source><translation>磁盘上的蓝图已变化。请重新打开蓝图后再使用工程历史。</translation></message>
+    </context>
+    <context>
+        <name>ProjectHistoryDialog</name>
+        <message><source>%1 / %2 versions   ·   %3 / %4 MiB</source><translation>%1 / %2 个版本   ·   %3 / %4 MiB</translation></message>
+        <message><source>%1 changed files. The preview compares your saved project with the selected version.</source><translation>共 %1 个文件有差异。左侧是当前已保存的内容，右侧是所选版本。</translation></message>
+        <message><source>A safety version will be saved before the copy opens. To return to the original history, open this project again:
+%1</source><translation>打开副本前会自动保存当前版本。如需查看原工程的历史，可重新打开以下工程。
+%1</translation></message>
+        <message><source>Added</source><translation>新增</translation></message>
+        <message><source>Automatic</source><translation>自动</translation></message>
+        <message><source>Blueprint changes</source><translation>蓝图结构变化</translation></message>
+        <message><source>Browse...</source><translation>浏览…</translation></message>
+        <message><source>Build caches, external files, credentials and canvas layout are excluded. Nothing in the original project will be overwritten.</source><translation>副本不含构建缓存、外部文件、凭据和画布布局。原工程的文件保持不变。</translation></message>
+        <message><source>Cancel</source><translation>取消</translation></message>
+        <message><source>Changed files</source><translation>有差异的文件</translation></message>
+        <message><source>Choose a location</source><translation>选择恢复位置</translation></message>
+        <message><source>Close</source><translation>关闭</translation></message>
+        <message><source>Current files</source><translation>当前工程</translation></message>
+        <message><source>Delete version</source><translation>删除版本</translation></message>
+        <message><source>Delete version...</source><translation>删除版本…</translation></message>
+        <message><source>Do not include credentials. Up to 22 named versions (30 MiB) are kept until you delete them. Older automatic versions expire first.</source><translation>请勿填写密钥或密码。最多保留 22 个手动版本，共 30 MiB。空间不足时会优先清理较早的自动版本，手动版本需自行删除。</translation></message>
+        <message><source>Location</source><translation>保存位置</translation></message>
+        <message><source>Manual</source><translation>手动</translation></message>
+        <message><source>Modified</source><translation>修改</translation></message>
+        <message><source>Name</source><translation>名称</translation></message>
+        <message><source>New folder</source><translation>新文件夹</translation></message>
+        <message><source>No differences from the saved project.</source><translation>所选版本与当前已保存的工程一致。</translation></message>
+        <message><source>No versions yet. Save a named version or start generation to create one automatically.</source><translation>还没有历史版本。可以手动保存一个版本，开始生成前也会自动保存。</translation></message>
+        <message><source>No workspace selected. New versions will contain just the blueprint.</source><translation>尚未选择工作区。新版本将仅保留蓝图。</translation></message>
+        <message><source>Notes</source><translation>备注</translation></message>
+        <message><source>Optional, up to 500 characters</source><translation>选填，最多 500 个字符</translation></message>
+        <message><source>Permanently remove “%1” from history? The project files will be kept.</source><translation>永久删除历史版本“%1”吗？工程文件将保留。</translation></message>
+        <message><source>Project history</source><translation>工程历史</translation></message>
+        <message><source>Refresh</source><translation>刷新</translation></message>
+        <message><source>Removed</source><translation>移除</translation></message>
+        <message><source>Restore and open</source><translation>恢复并打开</translation></message>
+        <message><source>Restore as copy</source><translation>恢复为副本</translation></message>
+        <message><source>Restore as copy...</source><translation>恢复为副本…</translation></message>
+        <message><source>Restore “%1” into a new project with %2 files? %3 files differ from the current project.</source><translation>将“%1”恢复到新工程吗？副本包含 %2 个文件，其中 %3 个文件与当前工程有差异。</translation></message>
+        <message><source>Save version</source><translation>保存版本</translation></message>
+        <message><source>Save version...</source><translation>保存版本…</translation></message>
+        <message><source>Selected version</source><translation>所选版本</translation></message>
+        <message><source>Showing an excerpt of this large file. Restore uses the complete saved bytes.</source><translation>此文件较大，仅预览部分内容。恢复时会写入完整文件。</translation></message>
+        <message><source>The editor changed. Close history, save your work and reopen history.</source><translation>编辑器状态已变化。请关闭工程历史，保存改动后重新打开。</translation></message>
+        <message><source>Versions</source><translation>历史版本</translation></message>
+        <message><source>Versions preserve the saved blueprint and workspace across restarts. Undo affects the current canvas only.</source><translation>工程历史保留已保存的蓝图和工作区，重启后仍可查看。撤销仅影响当前画布。</translation></message>
+        <message><source>Workspace  %1</source><translation>工作区  %1</translation></message>
     </context>
     <context>
         <name>ProjectPaths</name>
