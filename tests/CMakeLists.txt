@@ -60,6 +60,13 @@ add_test(NAME editor_theme COMMAND tst_editor_theme)
 set_tests_properties(editor_theme PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+qt_add_executable(tst_incremental_generation tst_incremental_generation.cpp)
+target_link_libraries(tst_incremental_generation PRIVATE BlueprintEditorCore Qt6::Test)
+add_test(NAME incremental_generation COMMAND tst_incremental_generation)
+set_tests_properties(incremental_generation PROPERTIES TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 set(generation_workflow_moc "${CMAKE_CURRENT_BINARY_DIR}/tst_generation_workflow.moc")
 add_custom_command(OUTPUT "${generation_workflow_moc}"
     COMMAND Qt6::moc -o tst_generation_workflow.moc "${CMAKE_CURRENT_SOURCE_DIR}/tst_generation_workflow.cpp"

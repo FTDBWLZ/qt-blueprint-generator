@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <memory>
 #include <utility>
@@ -33,6 +34,28 @@ bool readScaffold(const QString &workspace, const QString &relative, QByteArray 
         return false;
     bytes = *content;
     return true;
+}
+QJsonObject moduleContext(QJsonObject ir, const QString &nodeId)
+{
+    // Keep direct public interfaces. A neighbouring module's own requirements
+    // do not belong in this request or in subsequent review feedback.
+    QJsonArray selected;
+    for (const auto &entry : ir.value("modules").toArray()) {
+        auto module = entry.toObject();
+        if (module.value("id") != nodeId) continue;
+        for (const auto *key : {"upstream", "downstream"}) {
+            QJsonArray interfaces;
+            for (const auto &edge : module.value(key).toArray()) {
+                auto neighbour = edge.toObject();
+                neighbour.remove("description");
+                interfaces.append(neighbour);
+            }
+            module[key] = interfaces;
+        }
+        selected.append(module);
+    }
+    ir["modules"] = selected;
+    return ir;
 }
 // The reviewed baseline is authoritative: a regeneration must not silently adopt a file
 // that changed (or appeared) since the review was submitted. Read-only.
@@ -87,10 +110,12 @@ GenerationController::GenerationController(ClientFactory factory, QObject *paren
 
 bool GenerationController::startRuntime(BlueprintDocument document, QString nodeId,
                                         QString workspace, AiProviderSettings provider,
-                                        ContextGuard contextGuard)
+                                        ContextGuard contextGuard, IncrementalGeneration::PlannedUpdate update,
+                                        QString reviewIdentity)
 {
     return startInMode(std::move(document), std::move(nodeId), std::move(workspace), std::move(provider),
-                       ProjectScaffolder::Mode::LinearRuntime, std::move(contextGuard));
+                       ProjectScaffolder::Mode::LinearRuntime, std::move(contextGuard), std::move(update),
+                       std::move(reviewIdentity));
 }
 
 bool GenerationController::start(BlueprintDocument document, QString nodeId,
@@ -116,7 +141,8 @@ bool GenerationController::contextStillValid(const QUuid &token, const ContextGu
 
 bool GenerationController::startInMode(BlueprintDocument document, QString nodeId,
                                       QString workspace, AiProviderSettings provider, ProjectScaffolder::Mode mode,
-                                      ContextGuard contextGuard)
+                                      ContextGuard contextGuard, IncrementalGeneration::PlannedUpdate update,
+                                      QString reviewIdentity)
 {
     if (m_state == State::Generating) return false;
     m_batch.reset();
@@ -155,22 +181,34 @@ bool GenerationController::startInMode(BlueprintDocument document, QString nodeI
     QString scaffoldError;
     const auto scaffold = mode == ProjectScaffolder::Mode::LinearRuntime
         ? &ProjectScaffolder::createRuntime : &ProjectScaffolder::create;
-    if (!scaffold(document, workspace, &scaffoldError)) {
+    // An incremental request uses freshly rendered contracts in memory. Its
+    // successful first candidate commits the approved scaffold changes.
+    if (update) {
+        const auto proposed = ProjectScaffolder::renderRuntime(document, &scaffoldError);
+        if (!proposed || proposed->manifest != update->target().manifest
+            || !update->verify(workspace, &scaffoldError))
+            return fail(QT_TR_NOOP("The generation context changed."));
+    } else if (!scaffold(document, workspace, &scaffoldError)) {
         // This detail comes from local workspace checks, never from the AI provider.
         finish(State::Failed, QT_TR_NOOP("Could not initialize workspace scaffold: %1"), scaffoldError);
         return false;
     }
 
     QByteArray ir, types, contract;
-    if (!readScaffold(workspace, "src/contracts/blueprint.json", ir)
-        || !readScaffold(workspace, "src/contracts/types.h", types)
-        || !readScaffold(workspace, "src/modules/" + nodeId + "/contract.h", contract))
+    const auto readContract = [&](const QString &path, QByteArray &bytes) {
+        if (!update) return readScaffold(workspace, path, bytes);
+        bytes = update->target().files.value(path);
+        return !bytes.isEmpty();
+    };
+    if (!readContract("src/contracts/blueprint.json", ir)
+        || !readContract("src/contracts/types.h", types)
+        || !readContract("src/modules/" + nodeId + "/contract.h", contract))
         return fail(QT_TR_NOOP("Could not read the workspace contracts."));
     QJsonParseError parseError;
     const QJsonDocument parsed = QJsonDocument::fromJson(ir, &parseError);
     if (parseError.error != QJsonParseError::NoError || !parsed.isObject())
         return fail(QT_TR_NOOP("The workspace blueprint contract is invalid."));
-    auto prompt = PromptCompiler::compileModulePrompt(parsed.object(), nodeId);
+    auto prompt = PromptCompiler::compileModulePrompt(moduleContext(parsed.object(), nodeId), nodeId);
     if (!prompt) return fail(QT_TR_NOOP("Could not prepare the node generation prompt."));
     *prompt += QStringLiteral("\n\nPublic types:\n") + QString::fromUtf8(types)
         + QStringLiteral("\nNode contract:\n") + QString::fromUtf8(contract)
@@ -192,13 +230,38 @@ bool GenerationController::startInMode(BlueprintDocument document, QString nodeI
             "- UiPage factory must construct the actual QWidget from the supplied Inputs. Please copy values the page retains: the factory's Inputs reference is valid only during the call; do not retain this reference for asynchronous UI work.\n"
             "- Runtime owns factory results and passes nullptr parents. Do not introduce a second owner or delete the returned objects.\n"
             "- The protected controller binds direct predecessor outputs by exact port name/type, executes logic in flow order, then shows the terminal page. End means startup assembly completed.\n");
+    // Preserve existing file names for replacements. No source text or other
+    // modules' paths are added to the request.
+    const auto preflight = [update, nodeId, workspace](QString *error, ReviewStore::InitialRevision *revision) {
+        if (!update) return ReviewStore::initialStatus(workspace, nodeId, error, revision);
+        const auto inspection = ReviewStore::inspectInitial(workspace, nodeId, update->previewManifest(), error);
+        *revision = inspection.revision;
+        return inspection.status;
+    };
     ReviewStore::InitialRevision initialRevision;
     if (mode == ProjectScaffolder::Mode::LinearRuntime) {
         QString error;
-        if (ReviewStore::initialStatus(workspace, nodeId, &error, &initialRevision) != ReviewStore::InitialStatus::Ready) {
+        if (preflight(&error, &initialRevision) != ReviewStore::InitialStatus::Ready) {
             finish(State::Failed, QT_TR_NOOP("Cannot start a new review: %1"), error);
             return false;
         }
+        // The last batch may be rejected or partial. The manifest records
+        // which older, approved files still form the current implementation.
+        QJsonObject manifest;
+        if (update) manifest = update->previewManifest();
+        else if (!WorkspaceIo::loadManifestSnapshot(workspace, manifest, &error)) {
+            finish(State::Failed, QT_TR_NOOP("Cannot start a new review: %1"), error);
+            return false;
+        }
+        QStringList existing;
+        const auto previousFiles = manifest.value("files").toObject();
+        for (auto it = previousFiles.begin(); it != previousFiles.end(); ++it)
+            if (it.value().toObject().value("nodeId") == nodeId && WorkspaceIo::ownedPath(nodeId, it.key()))
+                existing.append(it.key());
+        if (!existing.isEmpty())
+            *prompt += QStringLiteral("\nReplace existing module files in place when applicable. "
+                                      "Do not add a second factory or test main. Approved paths:\n")
+                + existing.join('\n') + '\n';
     }
     if (!m_factory) return fail(QT_TR_NOOP("AI client is unavailable."));
     auto *session = new QObject(this);
@@ -220,10 +283,10 @@ bool GenerationController::startInMode(BlueprintDocument document, QString nodeI
     const QUuid token = m_token = QUuid::createUuid();
     const QString generationId = QStringLiteral("generation_") + token.toString(QUuid::Id128);
     const QString capturedWorkspace = m_workspace;
-    const auto reviewUnchanged = [mode, capturedWorkspace, nodeId, initialRevision](QString *error) {
+    const auto reviewUnchanged = [mode, preflight, initialRevision](QString *error) {
         if (mode != ProjectScaffolder::Mode::LinearRuntime) return true;
         ReviewStore::InitialRevision current;
-        if (ReviewStore::initialStatus(capturedWorkspace, nodeId, error, &current) != ReviewStore::InitialStatus::Ready)
+        if (preflight(error, &current) != ReviewStore::InitialStatus::Ready)
             return false;
         if (current == initialRevision) return true;
         *error = tr("The review changed during generation.");
@@ -231,9 +294,9 @@ bool GenerationController::startInMode(BlueprintDocument document, QString nodeI
     };
     connect(service, &GenerationService::generationSucceeded, this,
             [this, token, document, capturedWorkspace, provider, prompt = *prompt, generationId, mode, scaffold,
-             contextGuard, reviewUnchanged](const QUuid &, const GenerationResult &result) {
+             contextGuard, reviewUnchanged, update, reviewIdentity](const QUuid &, const GenerationResult &result) {
         if (!contextStillValid(token, contextGuard)) return;
-        if (!scaffold(document, capturedWorkspace, nullptr)) {
+        if (!update && !scaffold(document, capturedWorkspace, nullptr)) {
             finish(State::Failed, QT_TR_NOOP("The workspace scaffold changed during generation."));
             return;
         }
@@ -246,7 +309,9 @@ bool GenerationController::startInMode(BlueprintDocument document, QString nodeI
                 lock.emplace(capturedWorkspace, result.nodeId);
                 if (!lock->acquire(&reviewError) || !reviewUnchanged(&reviewError)) return false;
             }
-            return GenerationService::persistCandidate(capturedWorkspace, generationId, result, provider.model, prompt);
+            return GenerationService::persistBatch(capturedWorkspace, generationId, result, provider.model, prompt,
+                                                    reviewIdentity, update || !reviewIdentity.isEmpty() ? &reviewError : nullptr,
+                                                    update.get());
         };
         if (!persist()) {
             finish(State::Failed, reviewError.isEmpty() ? QT_TR_NOOP("The generated candidate could not be safely saved.")
@@ -363,7 +428,7 @@ bool GenerationController::regenerate(BlueprintDocument document, QString absolu
     const QJsonDocument parsed = QJsonDocument::fromJson(ir, &parseError);
     if (parseError.error != QJsonParseError::NoError || !parsed.isObject())
         return fail(QT_TR_NOOP("The workspace blueprint contract is invalid."));
-    auto prompt = PromptCompiler::compileModulePrompt(parsed.object(), nodeId);
+    auto prompt = PromptCompiler::compileModulePrompt(moduleContext(parsed.object(), nodeId), nodeId);
     if (!prompt) return fail(QT_TR_NOOP("Could not prepare the node generation prompt."));
     *prompt += QStringLiteral("\n\nPublic types:\n") + QString::fromUtf8(types)
         + QStringLiteral("\nNode contract:\n") + QString::fromUtf8(contract)

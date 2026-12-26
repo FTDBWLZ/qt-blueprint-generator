@@ -622,7 +622,7 @@ MainWindow::MainWindow(GenerationController::ClientFactory factory, QWidget *par
     m_aiSettingsAction->setObjectName(QStringLiteral("aiSettingsAction"));
     m_planAction = m_aiMenu->addAction(tr("Generation plan..."));
     m_planAction->setObjectName("generationPlanAction");
-    connect(m_planAction, &QAction::triggered, this, &MainWindow::showGenerationPlan);
+    connect(m_planAction, &QAction::triggered, this, [this] { showGenerationPlan(); });
     m_blueprintToolbar->insertAction(m_toolbarBuildAction, m_planAction);
     // Keep example reviews reachable even when the build dock is closed.
     const auto reviewAction = [this](const QString &name, const QString &node) {
@@ -1013,12 +1013,14 @@ MainWindow::MainWindow(GenerationController::ClientFactory factory, QWidget *par
             return;
         }
         QString reviewError;
-        auto reviewSession = ReviewStore::openInitial(
-            batch.workspace, batch.generationId, batch.result,
-            v2ReviewSourceIdentity(session.sourceSha256, session.documentSha256,
-                                   session.coreIrSha256, session.unitIrSha256),
-            &reviewError);
-        if (!reviewSession) {
+        // The controller already committed this review atomically with the
+        // candidate. A different window may have superseded it since then.
+        auto reviewSession = ReviewStore::loadLatest(batch.workspace, batch.result.nodeId, &reviewError);
+        const auto identity = v2ReviewSourceIdentity(session.sourceSha256, session.documentSha256,
+                                                     session.coreIrSha256, session.unitIrSha256);
+        if (!reviewSession || reviewSession->id != batch.generationId || reviewSession->sourceIdentity != identity
+            || reviewSession->versions.isEmpty() || reviewSession->versions.last().generationId != batch.generationId) {
+            if (reviewError.isEmpty()) reviewError = tr("Blueprint generation context became stale before review.");
             m_plan.reset();
             const QString message = tr("Cannot open review session: %1").arg(reviewError);
             m_v2LastGenerationError = message;
@@ -3177,22 +3179,36 @@ bool MainWindow::verifyV2SessionContext(const V2GenerationSession &session, QStr
     return true;
 }
 
-void MainWindow::showGenerationPlan()
+void MainWindow::showGenerationPlan(const QString &onlyNode)
 {
     if (!m_planAction->isEnabled() || !isV2GenerationAvailable()) return;
     const auto compiled = *m_v2CompileContext;
     const auto workspace = m_workspacePathEdit->text();
     QString error;
+    IncrementalGeneration::PlannedUpdate transition;
+    QStringList removedIds;
     const auto workspaceReady = [&] {
         if (!ProjectPaths::ensureWorkspace(compiled.directory, workspace, &error)) return false;
         if (!validateV2OutputPath(workspace, true, compiled.directory, compiled.canonicalDirectory,
                                   tr("Generated workspace"), &error)) return false;
         const QDir directory(workspace);
-        return (directory.isReadable()
-                && directory.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
-            || verifyV2GeneratedWorkspace(workspace, compiled.document, &error);
+        if ((directory.isReadable()
+             && directory.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
+            || verifyV2GeneratedWorkspace(workspace, compiled.document, &error)) return true;
+        QString detail;
+        transition = IncrementalGeneration::plan(workspace, compiled.document, &detail, &removedIds);
+        if (!transition && !detail.isEmpty()) error = detail;
+        return bool(transition);
     };
     if (!workspaceReady()) {
+        if (!removedIds.isEmpty()) {
+            auto *warning = new QMessageBox(QMessageBox::Warning, GenerationPlanDialog::tr("Generation plan"),
+                                            error, QMessageBox::Close, this);
+            warning->setObjectName("generationPlanRemovedModules");
+            warning->setTextFormat(Qt::PlainText);
+            warning->setAttribute(Qt::WA_DeleteOnClose);
+            warning->open();
+        }
         m_v2View->setOperationStatus(tr("%1 Choose an empty workspace or use Prepare output folders.").arg(error));
         focusOutputField(m_workspacePathEdit);
         return;
@@ -3211,8 +3227,8 @@ void MainWindow::showGenerationPlan()
             return;
         invalidateBuild();
         if (!verifyV2DiskBlueprintUnchanged(compiled.directory, compiled.sourceText, compiled.sourceSha256, &error)
-            || !workspaceReady()
-            || !ProjectScaffolder::createRuntime(compiled.document, workspace, &error)) {
+            || !(transition ? transition->applyContracts(workspace, &error)
+                            : workspaceReady() && ProjectScaffolder::createRuntime(compiled.document, workspace, &error))) {
             m_v2View->setOperationStatus(error);
             return;
         }
@@ -3222,13 +3238,34 @@ void MainWindow::showGenerationPlan()
     const auto identity = v2ReviewSourceIdentity(compiled.sourceSha256, compiled.documentSha256,
                                                   compiled.coreIrSha256, compiled.unitIrSha256);
     const auto provider = AiProviderSettings::load(QSettings());
-    GenerationPlanDialog dialog(compiled.document, workspace, identity, provider, this);
+    GenerationPlanDialog dialog(compiled.document, workspace, identity, provider, this, transition);
+    if (!onlyNode.isEmpty()) dialog.selectOnly(onlyNode);
     if (dialog.exec() != QDialog::Accepted || !isV2GenerationAvailable()
         || compiled.projectEpoch != m_projectEpoch || compiled.documentEpoch != m_v2DocumentEpoch
         || compiled.semanticEpoch != m_v2SemanticEpoch || workspace != m_workspacePathEdit->text()
         || !m_planAction->isEnabled()) return;
     if (!dialog.resumeNode().isEmpty()) {
         resumeReview(dialog.resumeNode(), /*example=*/false, provider);
+        return;
+    }
+    if (m_workspaceBrowser->hasUnsavedChanges()) {
+        m_v2View->setOperationStatus(tr("Save your workspace edits before generating modules."));
+        return;
+    }
+    if (transition && dialog.contractsOnly()) {
+        invalidateBuild();
+        if (!verifyV2DiskBlueprintUnchanged(compiled.directory, compiled.sourceText, compiled.sourceSha256, &error)
+            || !validateV2OutputPath(workspace, true, compiled.directory, compiled.canonicalDirectory,
+                                     tr("Generated workspace"), &error)
+            || (m_beforeWorkspaceChange
+                && (!m_beforeWorkspaceChange(workspace, tr("Before updating the project files"), &error)
+                    || !verifyV2DiskBlueprintUnchanged(compiled.directory, compiled.sourceText,
+                                                       compiled.sourceSha256, &error)))
+            || !transition->applyContracts(workspace, &error)) {
+            m_v2View->setOperationStatus(error);
+            return;
+        }
+        m_v2View->setOperationStatus(tr("Local project ready to build. No AI requests were sent."));
         return;
     }
     const auto nodes = dialog.selectedNodes();
@@ -3336,6 +3373,15 @@ void MainWindow::generateNode(const QString &nodeId)
         && validateV2OutputPath(workspace, /*mustExist=*/true, compiled.directory,
                                                 compiled.canonicalDirectory, tr("Generated workspace"), &pathError);
     if (validPath && !m_plan) {
+        // Only offer a transition here for a runtime workspace with previous
+        // generation history. Bare or legacy scaffolds keep their diagnostics.
+        QJsonObject previous;
+        if (WorkspaceIo::loadManifestSnapshot(workspace, previous, nullptr)
+            && previous.value("version") == 2 && !previous.value("batches").toObject().isEmpty()
+            && !verifyV2GeneratedWorkspace(workspace, compiled.document, nullptr)) {
+            showGenerationPlan(nodeId);
+            return;
+        }
         // Leave invalid workspaces to the scaffold checks below. They can name
         // the exact untracked or modified file that prevented generation.
         const auto initial = ReviewStore::initialStatus(workspace, nodeId);
@@ -3395,7 +3441,9 @@ void MainWindow::generateNode(const QString &nodeId)
     };
     const bool started = m_generationController->startRuntime(
         m_generationSnapshot, m_generationNodeId, workspace, session.provider,
-        std::move(contextGuard));
+        std::move(contextGuard), planned ? planned->update : nullptr,
+        v2ReviewSourceIdentity(session.sourceSha256, session.documentSha256,
+                               session.coreIrSha256, session.unitIrSha256));
     if (!started) {
         m_plan.reset();
         m_v2ActiveGeneration.reset();

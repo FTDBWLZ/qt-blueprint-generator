@@ -1,6 +1,7 @@
 #include "generation/review_store.h"
 
 #include "generation/generation_service.h"
+#include "generation/incremental_generation.h"
 #include "generation/workspace_io.h"
 
 #include <QDir>
@@ -318,11 +319,13 @@ std::optional<Store> parseStore(const QString &nodeId, const QByteArray &bytes, 
     return store;
 }
 
-bool readStore(const QString &workspace, const QString &nodeId, std::optional<Store> &store, QString *error)
+bool readStore(const QString &workspace, const QString &nodeId, std::optional<Store> &store, QString *error,
+               QString *metadataSha256 = nullptr)
 {
     if (error) error->clear();
     std::optional<QByteArray> bytes;
     if (!readRaw(workspace, nodeId, bytes, error)) return false;
+    if (metadataSha256) *metadataSha256 = bytes ? sha256(*bytes) : QString();
     if (!bytes) { store.reset(); return true; }
     store = parseStore(nodeId, *bytes, error);
     return store.has_value();
@@ -394,11 +397,19 @@ struct BatchFiles
     QVector<FileData> files;
 };
 
+struct StagedBatch
+{
+    const QJsonObject &manifest;
+    const QMap<QString, QByteArray> &writes;
+};
+
 bool consumeBatch(const QString &workspace, const QString &nodeId, const QString &generationId,
-                  const GenerationResult &result, BatchFiles &output, QString *error)
+                  const GenerationResult &result, BatchFiles &output, QString *error,
+                  const StagedBatch *staged = nullptr)
 {
     QJsonObject manifest;
-    if (!loadManifest(workspace, manifest, error)) return false;
+    if (staged) manifest = staged->manifest;
+    else if (!loadManifest(workspace, manifest, error)) return false;
     const QJsonObject batch = manifest.value("batches").toObject().value(generationId).toObject();
     if (batch.isEmpty() || batch.value("nodeId").toString() != nodeId || batch.value("state").toString() != "active")
         return fail(error, QStringLiteral("Candidate batch is missing or inactive"));
@@ -408,9 +419,9 @@ bool consumeBatch(const QString &workspace, const QString &nodeId, const QString
     if (records.isEmpty() || records.size() > kMaxFilesPerVersion)
         return fail(error, QStringLiteral("Candidate file set is empty or too large"));
 
-    // The persisted batch is authoritative: paths and digests are derived exclusively from
-    // the validated manifest plus the exact on-disk bytes. The caller's result is only
-    // cross-checked by path set so a mismatched result cannot slip through unnoticed.
+    // Use the validated manifest and exact candidate bytes, either already
+    // persisted or staged together with this review. The caller's result is
+    // only cross-checked by path set.
     QSet<QString> resultKeys;
     for (const GeneratedFile &file : result.files) {
         if (!ownedPath(nodeId, file.relativePath)) return fail(error, QStringLiteral("Candidate path is outside node ownership"));
@@ -432,7 +443,11 @@ bool consumeBatch(const QString &workspace, const QString &nodeId, const QString
         const QString digest = record.value("sha256").toString();
         if (!isSha256(digest)) return fail(error, QStringLiteral("Candidate digest is malformed"));
         std::optional<QByteArray> bytes;
-        if (!read(workspace, "candidates/" + generationId + '/' + nodeId + '/' + path, bytes, error)) return false;
+        const auto candidate = "candidates/" + generationId + '/' + nodeId + '/' + path;
+        if (staged) {
+            const auto entry = staged->writes.constFind(candidate);
+            if (entry != staged->writes.cend()) bytes = *entry;
+        } else if (!read(workspace, candidate, bytes, error)) return false;
         if (!bytes || sha256(*bytes) != digest)
             return fail(error, QStringLiteral("Candidate file on disk is missing or changed: ") + path);
         const QString baseline = record.value("baselineSha256").toString();
@@ -477,12 +492,12 @@ bool alreadyHasGeneration(const Store &store, const QString &generationId)
 }
 
 ReviewStore::InitialStatus classifyInitial(const QString &nodeId, const std::optional<Store> &store,
-                                          const QJsonObject &manifest)
+                                          const QJsonObject &manifest, bool archived = false)
 {
     using Status = ReviewStore::InitialStatus;
     if (manifest.isEmpty() && !store) return Status::Ready; // Before the first scaffold.
     if (!manifest.value("modules").toArray().contains(nodeId)
-        || (store && manifest.value("blueprintSha256") != store->blueprintSha256))
+        || (store && !archived && manifest.value("blueprintSha256") != store->blueprintSha256))
         return Status::Invalid;
     // Persistence precedes review creation. A pending file can belong to an older
     // version, so check all lineages before treating its batch as unlinked.
@@ -630,9 +645,15 @@ ReviewStore::InitialInspection ReviewStore::inspectInitial(const QString &worksp
                                                            const QJsonObject &manifest, QString *error)
 {
     std::optional<Store> store;
-    if (!readStore(workspace, nodeId, store, error)) return {};
     InitialInspection inspection;
-    inspection.status = classifyInitial(nodeId, store, manifest);
+    if (!readStore(workspace, nodeId, store, error, &inspection.metadataSha256)) return {};
+    inspection.metadataPath = metadataRelative(nodeId);
+    // A previous, closed generation may authorize a fresh lineage only after
+    // an explicit workspace transition. Feedback and acceptance stay strict.
+    const bool archived = store && manifest.value("blueprintSha256") != store->blueprintSha256
+        && IncrementalGeneration::previousFields(workspace, manifest, nodeId, store->blueprintSha256,
+                store->lineages.constLast().versions.constLast().generationId).has_value();
+    inspection.status = classifyInitial(nodeId, store, manifest, archived);
     if (store) {
         inspection.session = sessionFromStore(*store);
         const auto &session = *inspection.session;
@@ -673,11 +694,22 @@ std::optional<ReviewSession> ReviewStore::openInitial(const QString &workspace, 
                                                       QString *error)
 {
     if (error) error->clear();
-    if (!safeId(generationId) || !safeId(result.nodeId)) { fail(error, QStringLiteral("Invalid generation or node ID")); return std::nullopt; }
-    if (sourceIdentity.size() > kMaxSourceIdentityBytes) { fail(error, QStringLiteral("Source identity is too large")); return std::nullopt; }
     ReviewLock lock(workspace, result.nodeId);
     if (!lock.acquire(error)) return std::nullopt;
+    QMap<QString, QByteArray> writes;
+    QMap<QString, QString> expected;
+    auto session = stageInitial(workspace, generationId, result, sourceIdentity, writes, expected, nullptr, error);
+    if (!session || !transaction(workspace, writes, error, expected)) return std::nullopt;
+    return session;
+}
 
+std::optional<ReviewSession> ReviewStore::stageInitial(
+    const QString &workspace, const QString &generationId, const GenerationResult &result,
+    const QString &sourceIdentity, QMap<QString, QByteArray> &writes, QMap<QString, QString> &expected,
+    const QJsonObject *stagedManifest, QString *error)
+{
+    if (!safeId(generationId) || !safeId(result.nodeId)) { fail(error, QStringLiteral("Invalid generation or node ID")); return std::nullopt; }
+    if (sourceIdentity.size() > kMaxSourceIdentityBytes) { fail(error, QStringLiteral("Source identity is too large")); return std::nullopt; }
     Store store;
     std::optional<QByteArray> existing;
     if (!readRaw(workspace, result.nodeId, existing, error)) return std::nullopt;
@@ -692,7 +724,10 @@ std::optional<ReviewSession> ReviewStore::openInitial(const QString &workspace, 
     }
 
     BatchFiles batch;
-    if (!consumeBatch(workspace, result.nodeId, generationId, result, batch, error)) return std::nullopt;
+    std::optional<StagedBatch> staged;
+    if (stagedManifest) staged.emplace(StagedBatch{*stagedManifest, writes});
+    if (!consumeBatch(workspace, result.nodeId, generationId, result, batch, error,
+                      staged ? &*staged : nullptr)) return std::nullopt;
     // A new lineage starts from its own persisted batch, including any accepted edits.
     store.nodeId = result.nodeId;
     store.blueprintSha256 = batch.blueprintSha256;
@@ -707,7 +742,19 @@ std::optional<ReviewSession> ReviewStore::openInitial(const QString &workspace, 
     lineage.versions.append(version);
     store.lineages.append(lineage);
     store.revision += 1;
-    if (!writeStore(workspace, store, error)) return std::nullopt;
+    const auto bytes = serializeStore(store);
+    if (bytes.size() > kMaxMetadataBytes) {
+        fail(error, QStringLiteral("Review metadata exceeds size limit"));
+        return std::nullopt;
+    }
+    const auto path = metadataRelative(store.nodeId);
+    const auto previous = existing ? sha256(*existing) : QString();
+    if (expected.contains(path) && expected.value(path) != previous) {
+        fail(error, QStringLiteral("Review session is stale"));
+        return std::nullopt;
+    }
+    expected[path] = previous;
+    writes[path] = bytes;
     return sessionFromStore(store);
 }
 

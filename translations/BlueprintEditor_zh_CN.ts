@@ -462,10 +462,50 @@ Read-only snapshot
         <message><source>The regeneration response omitted an existing candidate file.</source><translation>返工响应缺少已有的候选文件。</translation></message>
     </context>
     <context>
+        <name>IncrementalGeneration</name>
+        <message><source>Cannot verify the incremental baseline. Keep this workspace and use a new one.</source><translation>无法核实增量生成的基准。请保留当前工作区，换用新工作区。</translation></message>
+        <message><source>Removed or renamed module IDs: %1. New IDs: %2. Restore the original IDs or use a new workspace to keep the previous source files and reviews.</source><translation>已删除或更换的模块 ID：%1。新增 ID：%2。请恢复原 ID 或换用新工作区，以保留原有源码和审阅记录。</translation></message>
+        <message><source>Resolve the previous review for %1 in the original blueprint before updating this workspace.</source><translation>请先在原蓝图中完成或取消模块 %1 的审阅，再更新此工作区。</translation></message>
+        <message><source>The old scaffold does not match its manifest. Check the workspace.</source><translation>原工程框架与清单不一致，请检查工作区。</translation></message>
+        <message><source>The workspace changed. Reopen the generation plan to review the current files.</source><translation>工作区已改变。请重新打开生成计划，检查当前文件。</translation></message>
+        <message><source>This workspace belongs to a different project or target.</source><translation>此工作区属于其他工程或生成目标。</translation></message>
+    </context>
+    <context>
         <name>GenerationPlanDialog</name>
+        <message><source>%1 → %2</source><translation>%1 → %2</translation></message>
+        <message><source>Inputs: %1</source><translation>输入：%1</translation></message>
+        <message><source>Outputs: %1</source><translation>输出：%1</translation></message>
+        <message><source>The old source may not build with the new interface. Reopen the plan and select the module to retry.</source><translation>旧源码可能无法按新接口构建。要重试，请重新打开生成计划并勾选该模块。</translation></message>
+        <message><source> · Local edits</source><translation> · 含手动修改</translation></message>
+        <message><source>Affected files and dependencies</source><translation>受影响的文件和依赖关系</translation></message>
+        <message><source>Allowed folders: src/modules/%1/implementation/ and tests/%1/</source><translation>允许写入的目录：src/modules/%1/implementation/ 和 tests/%1/</translation></message>
+        <message><source>Changed: %1</source><translation>已更改：%1</translation></message>
+        <message><source>Check downstream: %1</source><translation>请检查下游模块：%1</translation></message>
+        <message><source>Clear the other checks and select this module, including an already accepted one.</source><translation>取消其他勾选，只生成当前模块。已接受的模块也可重新生成。</translation></message>
+        <message><source>Compare the current file and candidate before accepting. Skipping keeps the current file.</source><translation>接受前请对比当前文件与候选文件。跳过可保留当前文件。</translation></message>
+        <message><source>Contract changes: %1</source><translation>将更新的契约文件：%1</translation></message>
+        <message><source>Edited during review: %1</source><translation>审阅时已手动修改：%1</translation></message>
+        <message><source>Edited or missing on disk: %1</source><translation>磁盘上已修改或缺失：%1</translation></message>
+        <message><source>No module requirements or interfaces changed. Update project files without an AI request.</source><translation>模块需求和接口均未改变，可只更新工程文件，无需发送 AI 请求。</translation></message>
+        <message><source>Only this module</source><translation>只选此模块</translation></message>
+        <message><source>Other local files: %1</source><translation>其他本地文件：%1</translation></message>
+        <message><source>Owned files: %1</source><translation>该模块已有文件：%1</translation></message>
+        <message><source>Select affected modules</source><translation>选择受影响的模块</translation></message>
+        <message><source>Select new and affected modules. Local edits and rejected requests require a manual choice.</source><translation>勾选新增和受影响的模块。含手动修改或已拒绝的模块需要单独勾选。</translation></message>
+        <message><source>The first valid response updates the listed contract files. Your source files still require review.</source><translation>首份有效候选返回后会更新列出的契约文件。修改源码仍需逐个文件审阅。</translation></message>
+        <message><source>Update project files only</source><translation>只更新工程文件</translation></message>
+        <message><source>acceptance criteria</source><translation>验收标准</translation></message>
+        <message><source>constraints</source><translation>约束条件</translation></message>
+        <message><source>input ports</source><translation>输入端口</translation></message>
+        <message><source>name</source><translation>名称</translation></message>
+        <message><source>node type</source><translation>节点类型</translation></message>
+        <message><source>output ports</source><translation>输出端口</translation></message>
+        <message><source>project namespace</source><translation>工程命名空间</translation></message>
+        <message><source>requirements</source><translation>需求说明</translation></message>
+        <message><source>upstream interface</source><translation>上游接口</translation></message>
         <message><source>    Awaiting review: %1</source><translation>    待审阅：%1</translation></message>
         <message><source>Select a module awaiting review. Resuming sends no request.</source><translation>选择待审阅的模块。恢复审阅不会发送请求。</translation></message>
-        <message><source>Check at least one new or rejected module to start.</source><translation>至少勾选一个新模块或已拒绝的模块才能开始。</translation></message>
+        <message><source>Check one or more modules before starting.</source><translation>开始前请至少勾选一个模块。</translation></message>
         <message><source>Choose modules to generate or resume a review</source><translation>选择要生成的模块或恢复审阅</translation></message>
         <message><source>Cancel</source><translation>取消</translation></message>
         <message><source>Generation plan</source><translation>生成计划</translation></message>
@@ -480,13 +520,15 @@ Read-only snapshot
         <message><source>Candidate missing its review. Keep this workspace and use a new one.</source><translation>候选缺少审阅记录。请保留原工作区，换用新工作区。</translation></message>
         <message><source>Review changed. Reopen the generation plan to confirm.</source><translation>审阅状态已改变。请重新打开生成计划并确认。</translation></message>
         <message><source>%1  ·  %2  ·  %3</source><translation>%1  ·  %2  ·  %3</translation></message>
-        <message><source>Each request sends module instructions and contracts to the provider and may incur charges. Accept all files and close each review to continue. Closing early or rejecting a file stops the queue.</source><translation>每次请求都会向服务提供方发送模块说明和契约，可能产生费用。接受当前模块的全部文件并关闭审阅窗口后，才会继续生成。提前关闭窗口或拒绝文件会停止队列。</translation></message>
+        <message><source>Each request sends module instructions, contracts and approved file paths to the provider and may incur charges. Accept all files and close each review to continue. Closing early or rejecting a file stops the queue.</source><translation>每次请求都会向服务提供方发送模块说明、契约和已接受的文件路径，可能产生费用。接受当前模块的全部文件并关闭审阅窗口后，才会继续生成。提前关闭窗口或拒绝文件会停止队列。</translation></message>
         <message><source>Resume review</source><translation>恢复审阅</translation></message>
         <message><source>Start generation</source><translation>开始生成</translation></message>
         <message><source>Selected modules: %1    Planned AI requests: %1</source><translation>已选 %1 个模块    预计发送 %1 次 AI 请求</translation></message>
     </context>
     <context>
         <name>MainWindow</name>
+        <message><source>Before updating the project files</source><translation>更新工程文件前</translation></message>
+        <message><source>Save your workspace edits before generating modules.</source><translation>请先保存工作区中的修改，再生成模块。</translation></message>
         <message><source>Keep one Start and one End node, connect the steps and press F5.</source><translation>请添加或保留一个开始节点和一个结束节点，按顺序连通后按 F5 检查。</translation></message>
         <message><source>Connect all steps in order without branches or loops, then press F5.</source><translation>请依次连接所有步骤，移除分支和循环后按 F5 检查。</translation></message>
         <message><source>Keep one page and connect it directly before the End node, then press F5.</source><translation>请只保留一个界面页面，把它直接连接在结束节点之前，再按 F5 检查。</translation></message>
@@ -853,6 +895,7 @@ Read-only snapshot
     </context>
     <context>
         <name>WorkspaceIo</name>
+        <message><source>This file exceeds the safe planning limit: %1</source><translation>文件过大，无法安全地预览变更：%1</translation></message>
         <message><source>The workspace is busy. Try again.</source><translation>其他操作正在写入工作区，请稍后重试。</translation></message>
         <message><source>Cannot lock the workspace manifest. Check write permissions.</source><translation>无法锁定工作区清单，请检查写入权限。</translation></message>
     </context>

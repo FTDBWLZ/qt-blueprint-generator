@@ -280,7 +280,7 @@ private:
     void invalidateBuild();
     void runApplication();
     void prepareOutputFolders();
-    void showGenerationPlan();
+    void showGenerationPlan(const QString &onlyNode = {});
     void advanceGenerationPlan();
     void finishPlannedReview(const QString &nodeId, const QString &sessionId);
     struct GenerationPlan {
@@ -377,6 +377,8 @@ private:
     QAction *m_stopAction = nullptr;
     QDockWidget *m_buildDock = nullptr;
     QDockWidget *m_workspaceDock = nullptr;
+    // Optional history provider for reviewed repairs and contract-only updates.
+    std::function<bool(const QString &, const QString &, QString *)> m_beforeWorkspaceChange;
     WorkspaceBrowserWidget *m_workspaceBrowser = nullptr;
     QFormLayout *m_buildForm = nullptr;
     QScrollArea *m_buildFormScroll = nullptr;

@@ -1,5 +1,6 @@
 #include "generation/generation_service.h"
 #include "generation/review_store.h"
+#include "generation/incremental_generation.h"
 #include "generation/workspace_io.h"
 #include <QDir>
 #include <QFileInfo>
@@ -51,13 +52,25 @@ void updateFile(QJsonObject &batch, const QString &path, QJsonObject file, const
 
 bool GenerationService::persistCandidate(const QString &workspace, const QString &generation,
                                          const GenerationResult &result, const QString &model,
-                                         const QString &prompt, QString *error)
+                                         const QString &prompt, QString *error,
+                                         const IncrementalGeneration::Update *update)
+{
+    return persistBatch(workspace, generation, result, model, prompt, {}, error, update);
+}
+
+bool GenerationService::persistBatch(const QString &workspace, const QString &generation,
+                                     const GenerationResult &result, const QString &model, const QString &prompt,
+                                     const QString &reviewIdentity, QString *error,
+                                     const IncrementalGeneration::Update *update)
 {
     if (error) error->clear();
     const auto writer = lockManifest(workspace, error);
     if (!writer) return false;
     QJsonObject manifest;
     if (!loadManifest(workspace, manifest, error)) return false;
+    QMap<QString, QByteArray> writes;
+    QMap<QString, QString> expected;
+    if (update && !update->stage(workspace, manifest, writes, expected, error)) return false;
     if (!safeId(generation) || !safeId(result.nodeId) || !knownNode(manifest, result.nodeId)) return fail(error, "Invalid generation or node ID");
     const QJsonObject batches = manifest.value("batches").toObject();
     for (auto it = batches.begin(); it != batches.end(); ++it)
@@ -73,7 +86,6 @@ bool GenerationService::persistCandidate(const QString &workspace, const QString
     const QByteArray response = QJsonDocument(QJsonObject{{"nodeId", result.nodeId}, {"summary", result.summary}, {"files", responseFiles}}).toJson(QJsonDocument::Compact);
     const auto validated = parseAndValidate(response, result.nodeId, QDir(workspace).filePath(candidateRoot), {}, error);
     if (!validated) return false;
-    QMap<QString, QByteArray> writes;
     QJsonObject records;
     QSet<QString> keys;
     const QJsonObject accepted = manifest.value("files").toObject();
@@ -88,6 +100,7 @@ bool GenerationService::persistCandidate(const QString &workspace, const QString
             if (it.key().compare(path, Qt::CaseInsensitive) == 0 && (it.key() != path || it.value().toObject().value("nodeId") != result.nodeId)) return fail(error, "Candidate conflicts with another owned path");
         std::optional<QByteArray> current;
         if (!read(workspace, "generated-project/" + path, current, error)) return false;
+        if (update || !reviewIdentity.isEmpty()) expected[candidateRoot + path] = {};
         writes[candidateRoot + path] = file.content.toUtf8();
         records[path] = QJsonObject{{"sha256", sha256(file.content.toUtf8())},
                                     {"baselineSha256", current ? sha256(*current) : QString()}, {"state", "pending"}};
@@ -96,7 +109,12 @@ bool GenerationService::persistCandidate(const QString &workspace, const QString
                              {"summary", result.summary}, {"state", "active"}, {"files", records}};
     updateBatch(manifest, generation, batch);
     writes["generation-manifest.json"] = json(manifest);
-    return transaction(workspace, writes, error);
+    // A failed review write must not leave a new scaffold with an orphaned
+    // batch that cannot be resumed or safely retried.
+    if (!reviewIdentity.isEmpty()
+        && !ReviewStore::stageInitial(workspace, generation, result, reviewIdentity,
+                                      writes, expected, &manifest, error)) return false;
+    return transaction(workspace, writes, error, expected);
 }
 
 std::optional<CandidatePreview> GenerationService::previewCandidate(
@@ -114,10 +132,16 @@ std::optional<CandidatePreview> GenerationService::previewCandidate(
         fail(error, "Candidate file was changed or removed"); return std::nullopt;
     }
     const QString currentHash = current ? sha256(*current) : QString();
-    const QString lastGenerated = manifest.value("files").toObject().value(path).toObject().value("sha256").toString();
+    const auto accepted = manifest.value("files").toObject().value(path).toObject();
+    const QString lastGenerated = accepted.value("sha256").toString();
+    // Accepting edited content records the approved hash. Its difference from
+    // the original candidate is still a manual edit in the next review.
+    const auto original = manifest.value("batches").toObject().value(accepted.value("generationId").toString())
+        .toObject().value("files").toObject().value(path).toObject().value("sha256").toString();
+    const bool edited = !lastGenerated.isEmpty() && original != lastGenerated;
     const QString baseline = file.value("baselineSha256").toString();
     return CandidatePreview{generation, node, path, current, *candidate, currentHash, sha256(*candidate),
-                             lastGenerated, baseline, currentHash != lastGenerated || currentHash != baseline};
+                             lastGenerated, baseline, edited || currentHash != lastGenerated || currentHash != baseline};
 }
 
 bool GenerationService::acceptCandidate(const QString &workspace, const CandidatePreview &preview,
@@ -147,7 +171,9 @@ bool GenerationService::acceptCandidate(const QString &workspace, const Candidat
     auto files = manifest.value("files").toObject();
     files[preview.relativePath] = QJsonObject{{"nodeId", preview.nodeId}, {"generationId", preview.generationId}, {"sha256", sha256(bytes)}};
     manifest["files"] = files;
-    return transaction(workspace, {{"generated-project/" + preview.relativePath, bytes}, {"generation-manifest.json", json(manifest)}}, error);
+    const QString path = "generated-project/" + preview.relativePath;
+    return transaction(workspace, {{path, bytes}, {"generation-manifest.json", json(manifest)}},
+                       error, {{path, preview.currentSha256}});
 }
 
 bool GenerationService::rejectCandidate(const QString &workspace, const QString &generation, const QString &node,

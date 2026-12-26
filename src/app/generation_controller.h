@@ -4,6 +4,7 @@
 #include "blueprint/blueprint_document.h"
 #include "blueprint/blueprint_validator.h"
 #include "generation/generation_service.h"
+#include "generation/incremental_generation.h"
 #include "generation/project_scaffolder.h"
 #include <QLockFile>
 #include <functional>
@@ -38,7 +39,8 @@ public:
                QString absoluteWorkspace, AiProviderSettings provider);
     bool startRuntime(BlueprintDocument document, QString nodeId,
                       QString absoluteWorkspace, AiProviderSettings provider,
-                      ContextGuard contextGuard = {});
+                      ContextGuard contextGuard = {}, IncrementalGeneration::PlannedUpdate update = {},
+                      QString reviewIdentity = {});
     bool regenerate(BlueprintDocument document, QString absoluteWorkspace,
                     AiProviderSettings provider, ProjectScaffolder::Mode mode,
                     ReviewSession submitted, ContextGuard contextGuard = {});
@@ -62,7 +64,8 @@ signals:
 private:
     bool startInMode(BlueprintDocument document, QString nodeId, QString workspace,
                      AiProviderSettings provider, ProjectScaffolder::Mode mode,
-                     ContextGuard contextGuard = {});
+                     ContextGuard contextGuard = {}, IncrementalGeneration::PlannedUpdate update = {},
+                     QString reviewIdentity = {});
     bool contextStillValid(const QUuid &token, const ContextGuard &contextGuard);
     void finish(State state, const char *safeError = nullptr, const QString &localDetail = {});
     ClientFactory m_factory;

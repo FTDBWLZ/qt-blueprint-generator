@@ -1,6 +1,7 @@
 #pragma once
 
 #include "generation/review_store.h"
+#include "generation/incremental_generation.h"
 
 #include <QDialog>
 #include <QVector>
@@ -19,13 +20,17 @@ public:
     struct Request {
         QString nodeId;
         ReviewStore::InitialRevision initialRevision;
+        QMap<QString, QString> files;
+        IncrementalGeneration::PlannedUpdate update;
     };
 
     GenerationPlanDialog(const BlueprintDocument &document, const QString &workspace,
                          const QString &sourceIdentity, const AiProviderSettings &provider,
-                         QWidget *parent = nullptr);
+                         QWidget *parent = nullptr, IncrementalGeneration::PlannedUpdate update = {});
     QVector<Request> selectedNodes() const;
     QString resumeNode() const { return m_resumeNode; }
+    bool contractsOnly() const { return m_contractsOnly; }
+    void selectOnly(const QString &nodeId);
 
     static QString initialRequestError(ReviewStore::InitialStatus status);
     static bool canRequest(const QString &workspace, const Request &expected, const QString &identity);
@@ -35,4 +40,6 @@ public:
 private:
     QListWidget *m_nodes;
     QString m_resumeNode;
+    bool m_contractsOnly = false;
+    IncrementalGeneration::PlannedUpdate m_update;
 };

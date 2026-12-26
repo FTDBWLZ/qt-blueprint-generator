@@ -105,6 +105,8 @@ qt_add_library(BlueprintEditorCore STATIC
     src/generation/generation_service.h
     src/generation/prompt_compiler.cpp
     src/generation/prompt_compiler.h
+    src/generation/incremental_generation.cpp
+    src/generation/incremental_generation.h
     src/generation/project_scaffolder.cpp
     src/generation/project_scaffolder.h
     src/generation/review_feedback_formatter.cpp
@@ -216,6 +218,7 @@ endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    list(APPEND translation_targets tst_incremental_generation)
     add_subdirectory(tests)
     list(APPEND translation_targets tst_language_switch tst_theme_switch tst_ai_settings_dialog tst_generation_workflow tst_candidate_review_dialog tst_p2c_review_ui tst_editor_theme tst_validation_diagnostics_dialog tst_blueprint_persistence tst_workspace_browser tst_workspace_main_integration tst_blueprint_v2_gui)
 endif()

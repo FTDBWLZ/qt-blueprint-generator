@@ -17,7 +17,15 @@ bool ProjectScaffolder::create(const BlueprintDocument &document, const QString 
     return createInMode(document, workspace, Mode::ModulesOnly, error);
 }
 
-bool ProjectScaffolder::createInMode(const BlueprintDocument &document, const QString &workspace, Mode mode, QString *error)
+std::optional<ProjectScaffolder::Scaffold> ProjectScaffolder::renderRuntime(
+    const BlueprintDocument &document, QString *error)
+{
+    Scaffold result;
+    if (!render(document, Mode::LinearRuntime, result, error)) return std::nullopt;
+    return result;
+}
+
+bool ProjectScaffolder::render(const BlueprintDocument &document, Mode mode, Scaffold &output, QString *error)
 {
     using namespace WorkspaceIo;
     if (error) error->clear();
@@ -33,7 +41,7 @@ bool ProjectScaffolder::createInMode(const BlueprintDocument &document, const QS
     std::sort(sorted.nodes.begin(), sorted.nodes.end(), [](const BlueprintNode &a, const BlueprintNode &b) { return a.id < b.id; });
     std::sort(sorted.edges.begin(), sorted.edges.end(), [](const BlueprintEdge &a, const BlueprintEdge &b) { return a.id < b.id; });
     const QByteArray sourceBlueprint = BlueprintSerializer::toJson(sorted);
-    QMap<QString, QByteArray> files;
+    auto &files = output.files;
     const bool runtime = mode == Mode::LinearRuntime;
     QMap<QString, QByteArray> runtimeFiles;
     if (runtime && !RuntimeAssembler::assemble(document, ns, runtimeFiles, error)) return false;
@@ -113,8 +121,18 @@ endif()
     }
     QJsonObject protectedFiles;
     for (auto it = files.begin(); it != files.end(); ++it) protectedFiles.insert(it.key(), sha256(it.value()));
-    const QJsonObject manifest{{"version", runtime ? 2 : 1}, {"blueprintSha256", sha256(sourceBlueprint)}, {"modules", modules},
+    output.manifest = QJsonObject{{"version", runtime ? 2 : 1}, {"blueprintSha256", sha256(sourceBlueprint)}, {"modules", modules},
                                {"protectedFiles", protectedFiles}, {"files", QJsonObject{}}, {"batches", QJsonObject{}}};
+    return true;
+}
+
+bool ProjectScaffolder::createInMode(const BlueprintDocument &document, const QString &workspace, Mode mode, QString *error)
+{
+    using namespace WorkspaceIo;
+    Scaffold scaffold;
+    if (!render(document, mode, scaffold, error)) return false;
+    const auto &files = scaffold.files;
+    const auto &manifest = scaffold.manifest;
     std::optional<QByteArray> existing;
     if (!read(workspace, "generation-manifest.json", existing, error)) return false;
     // Verifying an existing scaffold is read-only. Two first-time creators must
@@ -129,7 +147,7 @@ endif()
         if (!loadManifest(workspace, old, error)) return false;
         if (old.value("version") != manifest.value("version"))
             return fail(error, "Workspace scaffold mode changed; use a new workspace");
-        if (old.value("blueprintSha256") != manifest.value("blueprintSha256") || old.value("protectedFiles") != protectedFiles || old.value("modules") != modules)
+        if (old.value("blueprintSha256") != manifest.value("blueprintSha256") || old.value("protectedFiles") != manifest.value("protectedFiles") || old.value("modules") != manifest.value("modules"))
             return fail(error, "Blueprint or scaffold version changed; use a new workspace");
         for (auto it = files.begin(); it != files.end(); ++it) {
             std::optional<QByteArray> current;

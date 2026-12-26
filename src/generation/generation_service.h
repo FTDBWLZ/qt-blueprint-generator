@@ -14,6 +14,7 @@
 #include <optional>
 
 struct ReviewSession;
+namespace IncrementalGeneration { class Update; }
 
 struct GeneratedFile
 {
@@ -65,7 +66,8 @@ public:
     // Local single-writer workspace APIs. Candidate data is retained for auditing.
     static bool persistCandidate(const QString &workspace, const QString &generationId,
                                  const GenerationResult &result, const QString &model,
-                                 const QString &prompt, QString *errorMessage = nullptr);
+                                 const QString &prompt, QString *errorMessage = nullptr,
+                                 const IncrementalGeneration::Update *update = nullptr);
     static std::optional<CandidatePreview> previewCandidate(
         const QString &workspace, const QString &generationId, const QString &nodeId,
         const QString &relativePath, QString *errorMessage = nullptr);
@@ -101,6 +103,14 @@ signals:
     void generationFailed(const QUuid &requestId, const QString &errorMessage);
 
 private:
+    friend class GenerationController;
+    // A GUI runtime call holds the node lock and supplies a source identity.
+    // Other callers retain the separate candidate and review APIs.
+    static bool persistBatch(const QString &workspace, const QString &generationId,
+                             const GenerationResult &result, const QString &model, const QString &prompt,
+                             const QString &reviewIdentity, QString *errorMessage,
+                             const IncrementalGeneration::Update *update);
+
     struct RequestContext
     {
         QString expectedNodeId;
