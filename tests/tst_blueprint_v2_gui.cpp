@@ -2825,7 +2825,7 @@ private slots:
    }
  }
  void v2SourceChangeAndForgedCompileReplyInvalidateGeneration() {
-   {
+   for (const bool duringCheck : {false, true}) {
      QTemporaryDir project;
      QVERIFY(project.isValid());
      const QString projectDir = v2GenerationProject(project);
@@ -2837,13 +2837,16 @@ private slots:
      QTRY_COMPARE_WITH_TIMEOUT(compiled.size(), 1, 30000);
      QVERIFY(compiled.constFirst().at(0).toBool());
      QVERIFY(w.isV2GenerationAvailable());
-     write(project.filePath(QStringLiteral("blueprint.json")), read(project.filePath(QStringLiteral("blueprint.json"))) + "\n");
      QSignalSpy recompiled(&w, &MainWindow::v2CompileFinished);
-     w.recompileV2Project();
+     if (duringCheck) w.recompileV2Project();
+     write(project.filePath(QStringLiteral("blueprint.json")), read(project.filePath(QStringLiteral("blueprint.json"))) + "\n");
+     if (!duringCheck) w.recompileV2Project();
      QTRY_COMPARE_WITH_TIMEOUT(recompiled.size(), 1, 30000);
      QVERIFY(!recompiled.constFirst().at(0).toBool());
      QVERIFY(!w.isV2GenerationAvailable());
      QVERIFY2(w.v2CompileError().contains(QStringLiteral("changed")), qPrintable(w.v2CompileError()));
+     QVERIFY(w.statusBar()->currentMessage().contains(w.v2CompileError()));
+     QVERIFY(w.v2View()->operationStatus().contains(w.v2CompileError()));
      QVERIFY(!w.findChild<CandidateReviewDialog *>());
    }
    {

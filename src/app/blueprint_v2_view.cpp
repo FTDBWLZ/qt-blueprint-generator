@@ -2286,12 +2286,26 @@ BlueprintV2View::BlueprintV2View(QWidget *parent)
     auto *overlay = new QVBoxLayout(m_view->viewport());
     overlay->setSizeConstraint(QLayout::SetNoConstraint);
     overlay->addWidget(warning, 0, Qt::AlignTop | Qt::AlignHCenter);
-    m_emptyGuide = new QLabel(m_view->viewport());
+    // Hiding the empty-canvas controls must leave no spacers in the shared
+    // viewport layout. The welcome page centers itself in the same layout.
+    m_emptyPanel = new QWidget(m_view->viewport());
+    auto *emptyLayout = new QVBoxLayout(m_emptyPanel);
+    emptyLayout->setContentsMargins(0, 0, 0, 0);
+    m_emptyGuide = new QLabel(m_emptyPanel);
     m_emptyGuide->setObjectName("v2EmptyCanvasGuide");
     m_emptyGuide->setAlignment(Qt::AlignCenter);
     m_emptyGuide->setWordWrap(true);
     m_emptyGuide->setAttribute(Qt::WA_TransparentForMouseEvents);
-    overlay->addWidget(m_emptyGuide, 1, Qt::AlignCenter);
+    // Give the wrapping label the viewport width. Centering its size hint can
+    // allocate the height for two lines even after the text wraps to three.
+    emptyLayout->addWidget(m_emptyGuide);
+    m_emptyDraft = new QToolButton(m_emptyPanel);
+    m_emptyDraft->setObjectName("v2EmptyDraft");
+    m_emptyDraft->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_emptyDraft->setFocusPolicy(Qt::StrongFocus);
+    m_emptyDraft->hide();
+    emptyLayout->addWidget(m_emptyDraft, 0, Qt::AlignHCenter);
+    overlay->addWidget(m_emptyPanel, 1, Qt::AlignVCenter);
     m_portDragHint = new QLabel(m_view->viewport());
     m_portDragHint->setObjectName(QStringLiteral("v2PortDragHint"));
     for (auto *hint : {warning, m_portDragHint}) {
@@ -2372,7 +2386,7 @@ void BlueprintV2View::showDocumentControls(bool visible)
     m_zoomOut->setVisible(visible);
     m_zoomLabel->setVisible(visible);
     if (!visible) {
-        m_emptyGuide->hide();
+        m_emptyPanel->hide();
         m_libraryToggle->hide();
     }
     m_banner->setVisible(visible);
@@ -2723,6 +2737,12 @@ void BlueprintV2View::setEditorCatalog(const QJsonArray &nodes, const QString &u
     updateNodeLibraryVisibilityAndState();
 }
 
+void BlueprintV2View::setSuggestionAction(QAction *action)
+{
+    m_emptyDraft->setDefaultAction(action);
+    updateBannerAndButtons();
+}
+
 void BlueprintV2View::setEditorState(bool editable, bool canUndo, bool canRedo, const QString &error)
 {
     m_hasEditorState = true;
@@ -3005,14 +3025,21 @@ void BlueprintV2View::updateZoomLabel()
 void BlueprintV2View::updateBannerAndButtons()
 {
     updateZoomLabel();
-    m_emptyGuide->setVisible(m_hasDocument && m_reply["nodes"].toArray().isEmpty() && isTopologyEditable());
-    m_emptyGuide->setText(tr("Add your first node\nDrag a node from the library or right-click the canvas."));
+    const bool empty = m_hasDocument && m_reply["nodes"].toArray().isEmpty() && isTopologyEditable();
+    m_emptyPanel->setVisible(empty);
+    m_emptyDraft->setVisible(m_emptyDraft->defaultAction() != nullptr);
+    m_emptyGuide->setText(m_emptyDraft->defaultAction()
+        ? tr("Preview a draft from your description. No AI key needed.\nOr drag a node from the library or right-click the canvas.")
+        : tr("Add your first node\nDrag a node from the library or right-click the canvas."));
     QString bannerText;
     QString bannerTip;
     const bool effectiveWritable = m_writable || (m_hasEditorState && m_topologyEditable);
     if (!m_hasDocument) {
         bannerText = tr("No project open");
         bannerTip = tr("Create a project (Ctrl+N) or open a project (Ctrl+O).");
+    } else if (empty && m_emptyDraft->defaultAction()) {
+        bannerText = tr("Blueprint — Describe your goal or add your first node");
+        bannerTip = m_emptyGuide->text();
     } else if (effectiveWritable) {
         if (m_generationAvailable) {
             bannerText = tr("Blueprint — Editing · Qt runtime compiled · Build and export available");
@@ -3780,11 +3807,13 @@ void BlueprintV2View::showCanvasContextMenu(const QPoint &globalPos, const QPoin
                 addNodeActions.insert(act, node.typeId);
             }
         }
+        if (editable && m_emptyDraft->defaultAction())
+            menu.addAction(m_emptyDraft->defaultAction());
         if (editable && hasSelection) {
             deleteAction = menu.addAction(tr("Delete Selected"));
             deleteAction->setObjectName(QStringLiteral("v2DeleteSelectionAction"));
         }
-        if (!addNodeActions.isEmpty() || deleteAction) {
+        if (!addNodeActions.isEmpty() || deleteAction || (editable && m_emptyDraft->defaultAction())) {
             menu.addSeparator();
         }
     }

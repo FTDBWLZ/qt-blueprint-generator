@@ -6,6 +6,7 @@
 #include "app/blueprint_v2_layout.h"
 #include "app/blueprint_v2_project_dialog.h"
 #include "app/blueprint_v2_reader.h"
+#include "app/blueprint_suggestion_dialog.h"
 #include "app/blueprint_v2_view.h"
 #include "app/blueprint_welcome_panel.h"
 #include "app/blueprint_v2_edit_dialog.h"
@@ -620,6 +621,10 @@ MainWindow::MainWindow(GenerationController::ClientFactory factory, QWidget *par
     m_aiMenu->setObjectName(QStringLiteral("aiMenu"));
     m_aiSettingsAction = m_aiMenu->addAction(tr("AI Settings..."));
     m_aiSettingsAction->setObjectName(QStringLiteral("aiSettingsAction"));
+    m_suggestBlueprintAction = m_aiMenu->addAction(tr("Describe a blueprint change..."));
+    m_suggestBlueprintAction->setObjectName(QStringLiteral("suggestBlueprintAction"));
+    m_v2View->setSuggestionAction(m_suggestBlueprintAction);
+    connect(m_suggestBlueprintAction, &QAction::triggered, this, &MainWindow::suggestBlueprintEdits);
     m_planAction = m_aiMenu->addAction(tr("Generation plan..."));
     m_planAction->setObjectName("generationPlanAction");
     connect(m_planAction, &QAction::triggered, this, &MainWindow::showGenerationPlan);
@@ -2073,6 +2078,50 @@ void MainWindow::updateV2LayoutUi()
     }
     m_v2View->setLayoutSaveState(canSaveLayout, m_v2Mode && m_v2LayoutDirty, notice);
 }
+void MainWindow::suggestBlueprintEdits()
+{
+    if (!m_suggestBlueprintAction->isEnabled())
+        return;
+    const QPointer<MainWindow> owner(this);
+    const auto current = [owner, project = m_projectEpoch, document = m_v2DocumentEpoch,
+                          semantic = m_v2SemanticEpoch, source = v2AcceptedSourceText()] {
+        return owner && owner->m_suggestBlueprintAction->isEnabled()
+            && owner->m_projectEpoch == project && owner->m_v2DocumentEpoch == document
+            && owner->m_v2SemanticEpoch == semantic && owner->v2AcceptedSourceText() == source
+            && verifyV2DiskBlueprintUnchanged(owner->m_v2Directory, owner->m_v2BaselineSourceText,
+                                              owner->m_v2BaselineSha256, nullptr);
+    };
+    if (!current()) {
+        statusBar()->showMessage(tr("The blueprint changed on disk. Reload it before requesting suggestions."));
+        return;
+    }
+    const auto online = [owner, current] {
+        return current() && !owner->isOfflineContext(owner->m_workspacePathEdit->text());
+    };
+    BlueprintSuggestionContext context{m_v2NodeExecutable, m_v2ReaderEntry, m_currentLanguage, m_v2TimeoutMs,
+                                        m_v2Baseline, m_v2Accepted, m_v2Registry, m_v2Edits, m_v2View->exportLayout(),
+                                        m_generationController->clientFactory(), current, online};
+    auto *dialog = new BlueprintSuggestionDialog(std::move(context), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::accepted, this, [this, dialog, current] {
+        const QJsonObject preview = dialog->verifiedPreview();
+        if (!current() || preview.isEmpty()) {
+            statusBar()->showMessage(tr("The project changed. Request a new preview."));
+            return;
+        }
+        // Commit the exact preview the user saw as one unsaved history entry.
+        // Never dispatch a save or a code generation request from this action.
+        ++m_v2InteractionEpoch;
+        const auto edits = dialog->editsFromBaseline();
+        m_v2History.push(preview, edits);
+        applyV2HistoryState(preview, edits);
+        statusBar()->showMessage(edits.isEmpty() ? tr("Blueprint restored to the saved version.")
+            : tr("Blueprint updated. Check the canvas and save before generating code."));
+        emit v2PreviewFinished(true);
+    });
+    dialog->open();
+}
+
 void MainWindow::editV2Values() {
     if(!m_v2Mode||!m_v2Operation.isEmpty()||m_v2Dialog||m_v2Uncertain||!m_v2Baseline["writable"].toBool())return;
     ++m_v2InteractionEpoch;
@@ -2917,6 +2966,7 @@ void MainWindow::retranslateUi()
     m_viewMenu->setTitle(tr("View"));
     m_aiMenu->setTitle(tr("AI"));
     m_aiSettingsAction->setText(tr("AI Settings..."));
+    m_suggestBlueprintAction->setText(tr("Describe a blueprint change..."));
     m_generateAction->setText(tr("Generate runtime module"));
     m_cancelGenerationAction->setText(tr("Cancel generation"));
     m_resumeReviewAction->setText(tr("Resume review"));
@@ -3712,6 +3762,14 @@ void MainWindow::updateGenerationUi()
     m_runAction->setVisible(!m_runtime->isRunning());
     m_stopAction->setVisible(m_runtime->isRunning());
     m_aiSettingsAction->setEnabled(!offline && !m_plan && !generating && m_v2Operation.isEmpty());
+    const bool suggest = idle && m_v2Mode && !m_v2Uncertain && m_v2Operation.isEmpty()
+        && m_v2Baseline["writable"].toBool()
+        && !singleV2UnitId(m_v2Accepted["readResult"].toObject()).isEmpty();
+    m_suggestBlueprintAction->setEnabled(suggest);
+    m_suggestBlueprintAction->setStatusTip(suggest
+        ? tr("Preview a draft, connections or local edits. No key is needed for local preview.")
+        : tr("Open a writable single-unit project and finish any pending operation first."));
+    m_suggestBlueprintAction->setToolTip(m_suggestBlueprintAction->statusTip());
     m_planAction->setVisible(!offline);
     m_generateAction->setVisible(!offline);
     m_cancelGenerationAction->setVisible(!offline || generating || m_plan.has_value());

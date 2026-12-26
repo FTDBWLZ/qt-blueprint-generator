@@ -125,6 +125,7 @@ private:
     void acceptV2Load(const QJsonObject &reply, const QString &directory, const QJsonObject &registry,
                       bool alreadyConfirmed = false, std::function<void()> prepareExample = {});
     void editV2Values();
+    void suggestBlueprintEdits();
     void requestV2TopologyEdits(const QJsonArray &edits);
     void applyV2HistoryState(const QJsonObject &reply, const QJsonArray &edits);
     bool saveV2LayoutInternal(bool bumpInteractionEpoch);
@@ -360,6 +361,7 @@ private:
     QMenu *m_viewMenu = nullptr;
     QMenu *m_aiMenu = nullptr;
     QAction *m_aiSettingsAction = nullptr;
+    QAction *m_suggestBlueprintAction = nullptr;
     QAction *m_buildDockAction = nullptr;
     QAction *m_workspaceDockAction = nullptr;
     QAction *m_resetLayoutAction = nullptr;

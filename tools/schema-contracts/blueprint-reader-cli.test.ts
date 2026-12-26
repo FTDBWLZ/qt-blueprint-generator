@@ -208,3 +208,32 @@ it("routes compiled catalog/create/save-as lifecycle operations with echoed oper
    expect("readResult" in reply.result).toBe(false);
  }
 },30000);
+
+it("suggests through the relocated CLI, keeps the supplied project untouched and refuses invalid edits", () => {
+  const registry = JSON.parse(readFileSync(resolve(cwd, "../../examples/blueprint-v2-editor/trust.json"), "utf8"));
+  const sourceText = JSON.stringify({
+    schemaVersion: 2, projectId: "trial", projectName: "Trial", pluginLocks: registry.trustedLocks,
+    units: [{ id: "main", pluginId: "org.blueprint.qt", targetId: "org.blueprint.qt/widgets", settings: {} }],
+    nodes: [], edges: [], channels: [], driverBindings: [],
+  });
+  const directory = mkdtempSync(resolve(temporary, "suggest-"));
+  const path = resolve(directory, "blueprint.json");
+  writeFileSync(path, sourceText);
+  const base = { protocolVersion: 2, requestId: "suggest-1", registry, sourceText };
+  const request = { ...base, operation: "suggest", mode: "draft", prompt: "做个按钮计数器", language: "zh_CN", directory };
+  const plan = JSON.parse(invoke(JSON.stringify(request)).stdout);
+  expect(plan).toMatchObject({
+    requestId: "suggest-1", operation: "suggest", canGenerate: false,
+    result: { status: "suggested", canGenerate: false },
+  });
+  expect(plan.result.edits).toHaveLength(9);
+  const preview = JSON.parse(invoke(JSON.stringify({ ...base, operation: "preview", edits: plan.result.edits })).stdout);
+  expect(preview.result.status).toBe("prepared");
+  expect(preview.readResult.semanticValid).toBe(true);
+  const failed = JSON.parse(invoke(JSON.stringify({ ...request, edits: [{ kind: "save" }] })).stdout);
+  expect(failed).toMatchObject({
+    requestId: "suggest-1", operation: "suggest", canGenerate: false,
+    result: { status: "failed", writeState: "not-written", canGenerate: false },
+  });
+  expect(readFileSync(path, "utf8")).toBe(sourceText);
+}, 30000);

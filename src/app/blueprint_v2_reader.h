@@ -19,6 +19,10 @@ public:
     void load(const QString &directory, const QJsonObject &registry);
     void preview(const QString &sourceText, const QJsonArray &edits, const QJsonObject &registry);
     void save(const QString &directory, const QString &sourceText, const QString &sha256, const QJsonArray &edits, const QJsonObject &registry);
+    // Suggestion requests only return a proposal. The editor replays it over the
+    // unsaved edit history with preview() before enabling confirmation.
+    void suggest(const QString &sourceText, const QJsonObject &registry, const QString &mode,
+                 const QString &prompt, const QString &language, const QJsonValue &edits = QJsonValue::Undefined);
     void catalog(const QJsonObject &registry);
     void createProject(const QString &directory, const QString &projectId, const QString &projectName, const QString &targetId, const QJsonObject &registry);
     void saveAs(const QString &directory, const QString &sourceText, const QJsonObject &registry);

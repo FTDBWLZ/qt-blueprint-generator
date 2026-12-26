@@ -399,7 +399,7 @@ Reading through protocol version 1 grants no write access. Qt sends document and
 
 The compiled CLI accepts one request and emits one correlated reply. Transport version 2 is independent of the Blueprint schema and generation manifest versions. The version 1 read operation and `handleReaderRequest()` remain available.
 
-Each request carries `protocolVersion: 2`, `requestId`, `operation` and an independent `registry` containing `descriptors` and `trustedLocks`. The CLI dispatches to [document operations](blueprint-document-protocol.ts), [project operations](blueprint-project.ts) or the [compiler](blueprint-compile.ts).
+Each request carries `protocolVersion: 2`, `requestId`, `operation` and an independent `registry` containing `descriptors` and `trustedLocks`. The CLI dispatches to [document operations](blueprint-document-protocol.ts), [project operations](blueprint-project.ts), [chart suggestions](blueprint-suggestions.ts) or the [compiler](blueprint-compile.ts).
 
 | Operation | Payload | Authority |
 | --- | --- | --- |
@@ -409,6 +409,7 @@ Each request carries `protocolVersion: 2`, `requestId`, `operation` and an indep
 | `catalog` | Registry inputs only | Lists available node definitions from the supplied registry. |
 | `create` | Absolute `directory`, `projectId`, `projectName`, `targetId` | Creates a project in an empty directory. |
 | `save-as` | Absolute destination `directory`, `sourceText` | Saves the supplied document to an empty directory and verifies it. |
+| `suggest` | Current `sourceText`, `mode`, `prompt`, optional `language` and `edits` | Returns validated, read-only edit suggestions and affected IDs. |
 | `compile` | `sourceText`, `expectedSha256` | Checks the source hash and compiles in memory. It does not write files or start a build. |
 
 Replies echo the protocol version, request ID and operation. The Reader, editor and store report `canGenerate: false`. Document replies include `result` and, when available, `readResult`, `editTargets`, `writable` and `readOnlyReason`. A writable baseline requires a successful store load or a verified write. A successful read alone cannot authorize a save or code generation.
@@ -436,3 +437,64 @@ The form offers eligible scalar fields. Every preview and save reconstructs the 
 Qt serializes saving within the active document. While a save runs, another save, preview, configuration change, project switch or close is refused. Proven pre-dispatch failures mean not-written: retain the draft and allow an explicit retry after correcting the runtime configuration. A lost/crashed/timed-out writer or malformed reply after dispatch has an uncertain commit outcome: retain the draft and old baseline, do not auto-retry, and require explicit reload/inspection. A returned `committed-unverified` likewise does not mean the old file is intact. Store `not-written` failures retain the existing ordinary failure guarantees; no rollback may overwrite another writer. Cross-process/path-replacement/crash limits in **Actual write guarantees** remain unchanged.
 
 Qt persists the layout separately, including node positions, viewport center and zoom. For the supported single-Unit Qt flow, see [generation](../../doc/project-usage-guide.md#825-blueprint-v2-生成) and [candidate review](../../doc/project-usage-guide.md#826-行级审阅与-ai-返工). The CLI does not execute plugins, generate candidate files or run the C++ build.
+
+### Preview natural-language edits
+
+The version 2 `suggest` operation accepts the **current** source, including any previous unsaved edits. The input must represent a single Qt Widgets unit. Supply a nonblank `prompt` of at most 4096 UTF-16 code units and choose `en` (default) or `zh_CN` for the response. Omit `edits` to use the deterministic offline planner. It never contacts a model.
+
+| Mode | Offline examples | Accepted changes |
+| --- | --- | --- |
+| `draft` | “Create a button counter that increments by 1 per click” or “做一个按钮计数器，每点击一次加一” | Add nodes and edges on an empty chart. The whole draft must also pass Qt target lowering. |
+| `connect` | “Connect the count”, “补齐所有连线” or `logic.count-out → page.count-in` | Add or remove edges and rename existing ports. Static port types come from the registry. |
+| `modify` | “Change the step to 2”, “把步长改为 2”, `rename node page to Results`, `添加逻辑节点 sample` or `删除节点 sample` | Add or remove nodes and edges, edit declared scalar node properties and rename ports. A removed node must list all its incident edge IDs. |
+
+The local Qt template uses the registered Start, Logic Module, UI Page and End definitions. It connects their flow ports and passes a `QString` message and an `int` count from the logic module to the page. For other requirements the offline template places the description on the logic node. Increment changes replace one explicit positive whole step in a logic description. Set a starting value with “Counter, initial value 8, step 2”. A change such as “Change the step from 2 to 3” requires the specified old step to match. Negated instructions, countdowns and ambiguous steps require manual clarification.
+
+“Connect start and end” limits the proposal to that pair of node IDs. “Connect all compatible ports” orders the roles present on the chart and fills only missing links. A partial chart may still need more links before it compiles. The Qt adapter rejects known conflicts such as a control cycle or a data link whose two endpoints have different names. Renaming both ends of a linked port lists the existing edge in the impact summary.
+
+For example, with the editor's independent trust bundle, request a draft and then preview it without saving.
+
+```typescript
+import { handleSuggestionRequest } from "./blueprint-suggestions.js";
+import { handleBlueprintDocumentRequest } from "./blueprint-document-protocol.js";
+
+const draft = await handleSuggestionRequest({
+  protocolVersion: 2, operation: "suggest", requestId: "draft-1",
+  registry, sourceText, mode: "draft", prompt: "做一个按钮计数器，每点击一次加一", language: "zh_CN",
+});
+if (draft.result.status === "suggested") {
+  const preview = await handleBlueprintDocumentRequest({
+    protocolVersion: 2, operation: "preview", requestId: "preview-1",
+    registry, sourceText, edits: draft.result.edits,
+  });
+  // Show the preview and ask before applying it to the editor's draft history.
+}
+```
+
+For a hand-corrected or model-provided batch, pass `edits` to the same `suggest` operation alongside the mode and prompt. The Reader checks the edit scope, runs the preserving editor's preview and requires a semantically valid result. It computes the review text itself. Example wire edits for the counter chart include
+
+```json
+[
+  {
+    "kind": "node-property",
+    "sourceIndex": 1,
+    "property": "description",
+    "valueLiteral": "\"On each button click, increment by 2 and output the message and count.\""
+  }
+]
+```
+
+The zero-based source index refers to the document after preceding topology edits in the batch. The value literal is a JSON scalar encoded as a string. A connection between two currently unbound ports can be supplied as
+
+```json
+[
+  {
+    "kind": "add-edge",
+    "edgeId": "count",
+    "from": { "nodeId": "logic", "portId": "count-out" },
+    "to": { "nodeId": "page", "portId": "count-in" }
+  }
+]
+```
+
+A successful `result` includes `status: "suggested"`, the checked `edits`, a `changes` array of `kind`, `summary`, `reason`, `nodeIds` and `edgeIds`, plus the deduplicated `affectedNodeIds` and `affectedEdgeIds`. A failure returns `status: "failed"`, `code`, `message`, `diagnostics` and `writeState: "not-written"` with no edits. Both levels of the reply always have `canGenerate: false`. Merging into the user's edit history, saving and generating code are separate editor actions. Revalidate corrected edits and discard the preview when its source changes.

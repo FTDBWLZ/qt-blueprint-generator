@@ -71,6 +71,8 @@ qt_add_library(BlueprintEditorCore STATIC
     src/app/blueprint_v2_history.h
     src/app/blueprint_v2_reader.cpp
     src/app/blueprint_v2_reader.h
+    src/app/blueprint_suggestion_dialog.cpp
+    src/app/blueprint_suggestion_dialog.h
     src/app/blueprint_v2_project_dialog.cpp
     src/app/blueprint_v2_project_dialog.h
     src/app/blueprint_v2_view.cpp
@@ -217,7 +219,8 @@ endif()
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(tests)
-    list(APPEND translation_targets tst_language_switch tst_theme_switch tst_ai_settings_dialog tst_generation_workflow tst_candidate_review_dialog tst_p2c_review_ui tst_editor_theme tst_validation_diagnostics_dialog tst_blueprint_persistence tst_workspace_browser tst_workspace_main_integration tst_blueprint_v2_gui)
+    list(APPEND translation_targets tst_language_switch tst_theme_switch tst_ai_settings_dialog tst_generation_workflow tst_candidate_review_dialog tst_p2c_review_ui tst_editor_theme tst_validation_diagnostics_dialog tst_blueprint_persistence tst_workspace_browser tst_workspace_main_integration tst_blueprint_v2_gui
+        tst_blueprint_suggestions)
 endif()
 
 if(translation_targets)

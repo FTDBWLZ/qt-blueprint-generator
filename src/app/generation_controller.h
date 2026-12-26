@@ -42,6 +42,9 @@ public:
     bool regenerate(BlueprintDocument document, QString absoluteWorkspace,
                     AiProviderSettings provider, ProjectScaffolder::Mode mode,
                     ReviewSession submitted, ContextGuard contextGuard = {});
+    // A preview owns its own client, with the same provider and credential
+    // configuration as generation and no access to generation state or files.
+    ClientFactory clientFactory() const { return m_factory; }
     void cancel();
     // A project identity switch ends the session even if its semantic content is equal.
     void resetContext();

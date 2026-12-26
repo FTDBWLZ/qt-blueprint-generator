@@ -78,6 +78,28 @@ bool validDocumentReply(const QJsonObject &reply, const QString &id, const QStri
         !reply["result"].isObject()) return false;
     const auto result = reply["result"].toObject();
     const auto status = result["status"].toString();
+    if (operation == "suggest") {
+        if (reply["canGenerate"] != false || result["canGenerate"] != false) return false;
+        if (status == "failed")
+            return result["writeState"] == "not-written" && stringFields(result, {"code", "message"})
+                && !result.contains("edits");
+        if (status != "suggested" || !result["edits"].isArray() || !result["changes"].isArray()
+            || result["edits"].toArray().isEmpty() || result["changes"].toArray().isEmpty())
+            return false;
+        auto strings = [](const QJsonValue &value) {
+            if (!value.isArray()) return false;
+            for (const auto item : value.toArray()) if (!item.isString()) return false;
+            return true;
+        };
+        for (const auto item : result["edits"].toArray())
+            if (!item.toObject()["kind"].isString()) return false;
+        for (const auto item : result["changes"].toArray()) {
+            const auto change = item.toObject();
+            if (!stringFields(change, {"kind", "summary", "reason"}) ||
+                !strings(change["nodeIds"]) || !strings(change["edgeIds"])) return false;
+        }
+        return strings(result["affectedNodeIds"]) && strings(result["affectedEdgeIds"]);
+    }
     if (operation == "compile") {
         if (!reply["canGenerate"].isBool()) return false;
         if (status == "compiled") {
@@ -223,6 +245,14 @@ void BlueprintV2Reader::read(const QString &sourceText, const QJsonObject &regis
 void BlueprintV2Reader::load(const QString &directory,const QJsonObject &registry) { dispatch({{"protocolVersion",2},{"operation","load"},{"directory",directory},{"registry",registry}}); }
 void BlueprintV2Reader::preview(const QString &source,const QJsonArray &edits,const QJsonObject &registry) { dispatch({{"protocolVersion",2},{"operation","preview"},{"sourceText",source},{"edits",edits},{"registry",registry}}); }
 void BlueprintV2Reader::save(const QString &directory,const QString &source,const QString &sha,const QJsonArray &edits,const QJsonObject &registry) { dispatch({{"protocolVersion",2},{"operation","save"},{"directory",directory},{"sourceText",source},{"expectedSha256",sha},{"edits",edits},{"registry",registry}}); }
+void BlueprintV2Reader::suggest(const QString &sourceText, const QJsonObject &registry, const QString &mode,
+                                const QString &prompt, const QString &language, const QJsonValue &edits)
+{
+    QJsonObject request{{"protocolVersion", 2}, {"operation", "suggest"}, {"sourceText", sourceText},
+                        {"registry", registry}, {"mode", mode}, {"prompt", prompt}, {"language", language}};
+    if (!edits.isUndefined()) request.insert("edits", edits);
+    dispatch(request);
+}
 void BlueprintV2Reader::catalog(const QJsonObject &registry) {
     dispatch({{"protocolVersion",2},{"operation","catalog"},{"registry",registry}});
 }

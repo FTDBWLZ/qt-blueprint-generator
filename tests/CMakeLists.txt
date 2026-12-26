@@ -645,6 +645,19 @@ add_test(NAME p2d_editor_integration COMMAND tst_p2d_editor_integration -o "${CM
 set_tests_properties(p2d_editor_integration PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+qt_add_executable(tst_blueprint_suggestions tst_blueprint_suggestions.cpp)
+target_link_libraries(tst_blueprint_suggestions PRIVATE BlueprintEditorCore Qt6::Test)
+target_compile_definitions(tst_blueprint_suggestions PRIVATE
+    V2_READER_ENTRY="${reader_output}/tools/schema-contracts/blueprint-reader-cli.js"
+    V2_EDITOR_TRUST_FILE="${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor/trust.json"
+    V2_NODE_EXECUTABLE="${BLUEPRINT_NODE_EXECUTABLE}")
+if(TARGET blueprint_v2_reader)
+    add_dependencies(tst_blueprint_suggestions blueprint_v2_reader)
+endif()
+add_test(NAME blueprint_suggestions COMMAND tst_blueprint_suggestions -o "${CMAKE_CURRENT_BINARY_DIR}/blueprint_suggestions-qt.txt,txt")
+set_tests_properties(blueprint_suggestions PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 set(review_store_moc "${CMAKE_CURRENT_BINARY_DIR}/tst_review_store.moc")
 add_custom_command(OUTPUT "${review_store_moc}"
     COMMAND Qt6::moc -o tst_review_store.moc "${CMAKE_CURRENT_SOURCE_DIR}/tst_review_store.cpp"

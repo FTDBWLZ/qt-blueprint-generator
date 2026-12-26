@@ -26,6 +26,7 @@ class QPushButton;
 class QResizeEvent;
 class QShowEvent;
 class QSplitter;
+class QAction;
 class QToolButton;
 class QTreeWidget;
 struct BlueprintV2GroupDragState;
@@ -89,6 +90,7 @@ public:
     void setFailureDetail(const QString &text);
 
     // P2D canvas editor state & catalog contract.
+    void setSuggestionAction(QAction *action);
     void setEditorCatalog(const QJsonArray &nodes, const QString &unitId);
     void setEditorState(bool editable, bool canUndo, bool canRedo, const QString &error = {});
 
@@ -179,7 +181,9 @@ private:
     QToolButton *m_zoomOut = nullptr;
     QToolButton *m_libraryToggle = nullptr;
     QLabel *m_zoomLabel = nullptr;
+    QWidget *m_emptyPanel = nullptr;
     QLabel *m_emptyGuide = nullptr;
+    QToolButton *m_emptyDraft = nullptr;
     QLabel *m_libraryGuide = nullptr;
     QToolButton *m_fitButton = nullptr;
     QWidget *m_findBar = nullptr;

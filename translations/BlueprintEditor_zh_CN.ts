@@ -162,6 +162,10 @@
         <message><source>Data flow · passes a value to the next input</source><translation>数据流 · 将值传递给下一个输入端口</translation></message>
         <message><source>Execution flow · runs the next node</source><translation>控制流 · 执行下一个节点</translation></message>
         <message><source>Unavailable endpoint</source><translation>端点不可用</translation></message>
+        <message><source>Blueprint — Describe your goal or add your first node</source><translation>蓝图 — 描述需求或添加第一个节点</translation></message>
+        <message><source>Preview a draft from your description. No AI key needed.
+Or drag a node from the library or right-click the canvas.</source><translation>输入需求即可在本地预览草稿，无需 AI 密钥。
+也可以从节点库拖入节点，或右键单击画布。</translation></message>
         <message><source>Add your first node
 Drag a node from the library or right-click the canvas.</source><translation>添加第一个节点
 从节点库拖入节点，或右键单击画布。</translation></message>
@@ -805,6 +809,13 @@ Read-only snapshot
         <message><source>Qt installation</source><translation>Qt 安装目录</translation></message>
         <message><source>Generator</source><translation>生成器</translation></message>
         <message><source>Enter a CMake generator name such as Ninja, without command-line options.</source><translation>请填写 CMake 生成器名称，例如 Ninja，无需添加命令行参数。</translation></message>
+        <message><source>Describe a blueprint change...</source><translation>描述蓝图改动…</translation></message>
+        <message><source>The blueprint changed on disk. Reload it before requesting suggestions.</source><translation>磁盘上的蓝图已更改，请重新加载后再获取建议。</translation></message>
+        <message><source>The project changed. Request a new preview.</source><translation>工程已更改，请重新预览。</translation></message>
+        <message><source>Blueprint restored to the saved version.</source><translation>蓝图已恢复到上次保存的版本。</translation></message>
+        <message><source>Blueprint updated. Check the canvas and save before generating code.</source><translation>蓝图已更新。请检查画布并保存，然后再生成代码。</translation></message>
+        <message><source>Preview a draft, connections or local edits. No key is needed for local preview.</source><translation>预览草案、连线或局部改动。本地预览无需密钥。</translation></message>
+        <message><source>Open a writable single-unit project and finish any pending operation first.</source><translation>请先打开一个可写的单单元工程，等待当前操作完成。</translation></message>
     </context>
     <context>
         <name>ProjectExporter</name>
@@ -900,5 +911,59 @@ Read-only snapshot
         <message><source>Choose a parent outside an existing project.</source><translation>请选择已有工程之外的父目录。</translation></message>
         <message><source>Choose an existing writable parent folder.</source><translation>请选择已存在且可写的父目录。</translation></message>
         <message><source>Enter a valid single folder name in Advanced settings.</source><translation>请在高级设置中输入有效的单级文件夹名称。</translation></message>
+    </context>
+    <context>
+        <name>BlueprintSuggestionDialog</name>
+        <message><source>Cancel</source><translation>取消</translation></message>
+        <message><source>Send to AI</source><translation>发送给 AI</translation></message>
+        <message><source>Preview locally (Ctrl+Enter)</source><translation>本地预览（Ctrl+Enter）</translation></message>
+        <message><source>Describe a change or use the example, then preview it locally. No AI key is required.</source><translation>输入需求或使用示例，然后点击“本地预览”。无需 AI 密钥。</translation></message>
+        <message><source>Describe a blueprint change</source><translation>描述蓝图改动</translation></message>
+        <message><source>Type of change</source><translation>改动类型</translation></message>
+        <message><source>Draft a new blueprint</source><translation>起草新蓝图</translation></message>
+        <message><source>Modify this blueprint</source><translation>修改当前蓝图</translation></message>
+        <message><source>Suggest connections</source><translation>推荐连线</translation></message>
+        <message><source>Use example</source><translation>使用示例</translation></message>
+        <message><source>Preview locally</source><translation>本地预览</translation></message>
+        <message><source>Ask AI…</source><translation>询问 AI…</translation></message>
+        <message><source>Describe the change</source><translation>描述你想做的改动</translation></message>
+        <message><source>Proposed change</source><translation>建议改动</translation></message>
+        <message><source>Reason</source><translation>依据</translation></message>
+        <message><source>Changes</source><translation>改动清单</translation></message>
+        <message><source>Graph preview</source><translation>蓝图预览</translation></message>
+        <message><source>Proposed connection</source><translation>建议连线</translation></message>
+        <message><source>Output port and type</source><translation>输出端口和类型</translation></message>
+        <message><source>Input port and type</source><translation>输入端口和类型</translation></message>
+        <message><source>Choose the ports, then validate again. Only compatible connections can be applied.</source><translation>选择端口后请重新校验。只有类型相容的连接才能应用。</translation></message>
+        <message><source>Adjust ports</source><translation>调整端口</translation></message>
+        <message><source>Proposed edits as JSON</source><translation>建议的编辑操作（JSON）</translation></message>
+        <message><source>Advanced edits</source><translation>高级编辑</translation></message>
+        <message><source>Validate edits</source><translation>重新校验</translation></message>
+        <message><source>Apply to draft</source><translation>应用到草稿</translation></message>
+        <message><source>The edits changed. Validate them again before applying.</source><translation>编辑内容已更改。应用前请重新校验。</translation></message>
+        <message><source>Enter a non-empty JSON array of edits.</source><translation>请输入包含至少一项编辑操作的 JSON 数组。</translation></message>
+        <message><source>This preview is out of date. Close it and reload the project.</source><translation>此预览已过期。请关闭窗口并重新加载工程。</translation></message>
+        <message><source>Create a button counter that increments by 1 per click</source><translation>做一个按钮计数器，每点击一次加一</translation></message>
+        <message><source>Connect all compatible ports</source><translation>补齐所有连线</translation></message>
+        <message><source>Change the step to 2</source><translation>把步长改为 2</translation></message>
+        <message><source>Keep the description within 4,096 characters.</source><translation>请把描述控制在 4096 个字符以内。</translation></message>
+        <message><source>Local preview stays on this device. Applying changes only updates the unsaved draft.</source><translation>本地预览不会联网。应用后只更新未保存的草稿。</translation></message>
+        <message><source>Checking the proposed changes…</source><translation>正在校验建议的改动…</translation></message>
+        <message><source>The edits could not be replayed. Check the fields and port types.</source><translation>无法重放这些编辑操作。请检查字段和端口类型。</translation></message>
+        <message><source>No valid change was produced. Revise the description or edit the proposal.</source><translation>没有可用的改动。请修改描述或编辑建议。</translation></message>
+        <message><source>Replaying the edits with your unsaved changes…</source><translation>正在合并草稿中的未保存改动…</translation></message>
+        <message><source>Nodes: %1   ·   Connections: %2</source><translation>节点 %1   ·   连线 %2</translation></message>
+        <message><source>Review these changes. You can undo the entire proposal in one step.</source><translation>请核对下列改动。应用后可以一次撤销全部改动。</translation></message>
+        <message><source>The ports changed. Validate the new connection before applying.</source><translation>端口已更改。应用前请重新校验连接。</translation></message>
+        <message><source>Check the endpoint, model and key in AI Settings.</source><translation>请在 AI 设置中检查服务地址、模型和密钥。</translation></message>
+        <message><source>Only a single Qt Widgets unit can be shared for suggestions.</source><translation>只有单个 Qt Widgets 单元的工程可以发送给 AI。</translation></message>
+        <message><source>Only known Qt nodes with plain text names and descriptions can be sent. Check the node properties.</source><translation>只能发送已知的 Qt 节点，名称和描述都必须是纯文本。请检查节点属性。</translation></message>
+        <message><source>This graph is too large to send. Use local preview.</source><translation>蓝图过大，无法发送。请使用本地预览。</translation></message>
+        <message><source>Send to AI?</source><translation>发送给 AI？</translation></message>
+        <message><source>Send the description, node and port names, IDs, types and connections to %1 using %2? Review the request details first.</source><translation>要将描述、节点和端口名称、标识、类型及连线发送给 %1 的 %2 模型吗？请先核对请求详情。</translation></message>
+        <message><source>Waiting for a suggestion…</source><translation>正在等待建议…</translation></message>
+        <message><source>The request timed out. Retry or use local preview.</source><translation>请求超时。请重试或使用本地预览。</translation></message>
+        <message><source>The provider could not return a suggestion. Retry or use local preview.</source><translation>服务未能返回建议。请重试或使用本地预览。</translation></message>
+        <message><source>The provider returned an invalid edit list. Nothing was applied.</source><translation>服务返回的编辑列表无效，未应用任何改动。</translation></message>
     </context>
 </TS>

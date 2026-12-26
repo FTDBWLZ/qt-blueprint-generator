@@ -3,9 +3,10 @@ import { handleReaderRequest, MESSAGE_LIMIT, type ReaderReply } from "./blueprin
 import { handleBlueprintDocumentRequest, type BlueprintDocumentReply } from "./blueprint-document-protocol.js";
 import { handleBlueprintProjectRequest, type BlueprintProjectReply } from "./blueprint-project.js";
 import { handleCompileRequest, type CompileReply } from "./blueprint-compile.js";
+import { handleSuggestionRequest, type SuggestionReply } from "./blueprint-suggestions.js";
 const error = (code: string): ReaderReply => ({ protocolVersion: 1, requestId: "", canGenerate: false, status: "error", diagnostics: [{ code, severity: "error", message: code, path: "/request" }] });
 const writeOperations = new Set(["save", "create", "save-as"]);
-type Reply = ReaderReply | BlueprintDocumentReply | BlueprintProjectReply | CompileReply;
+type Reply = ReaderReply | BlueprintDocumentReply | BlueprintProjectReply | CompileReply | SuggestionReply;
 
 // Preserve the in-process Store/Editor DTOs. Only the wire representation uses
 // a fixed reference, and only for the exact snapshot shared by both fields.
@@ -78,6 +79,8 @@ process.stdin.on("end", async () => {
     const compact = input?.protocolVersion === 2 && input.readResultRef === "/readResult";
     if (input && typeof input === "object" && !Array.isArray(input) && input.protocolVersion === 2 && input.operation === "compile") {
       reply(handleCompileRequest(input));
+    } else if (input?.protocolVersion === 2 && input.operation === "suggest") {
+      reply(await handleSuggestionRequest(input));
     } else if (input && typeof input === "object" && !Array.isArray(input) && input.protocolVersion === 2 &&
         ["catalog", "create", "save-as"].includes(input.operation)) {
       reply(await handleBlueprintProjectRequest(input), compact);
