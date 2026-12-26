@@ -26,6 +26,7 @@ class ReviewCodeEdit : public QPlainTextEdit
 public:
     explicit ReviewCodeEdit(QWidget *parent = nullptr);
     int lineNumberAreaWidth() const;
+    void setFirstLineNumber(int line);
     void setSourceText(const QString &text);
     QString sourceText() const;
     // Qt imports these literal source characters as additional paragraph blocks.
@@ -60,6 +61,7 @@ private:
     void trackEdit(int start, int removed, int added);
 
     LineNumberArea *m_lineNumberArea = nullptr;
+    int m_firstLine = 1;
     // Sorted by document position. Ordinary newlines need no extra state.
     QVector<Literal> m_literals;
     QVector<Literal> m_pending;

@@ -33,6 +33,9 @@ struct BuildResult
     QString standardError;
     QString error;
     bool cmakeFailedToStart = false;
+    // Keep full output for callers, but diagnose only the stage that failed.
+    qsizetype buildOutputOffset = 0;
+    qsizetype buildErrorOffset = 0;
 };
 
 Q_DECLARE_METATYPE(BuildStage)

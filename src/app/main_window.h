@@ -31,6 +31,7 @@ class BlueprintWelcomePanel;
 class RuntimeLauncher;
 class WorkspaceBrowserWidget;
 class CandidateReviewDialog;
+namespace BuildRepair { struct Report; }
 class QLabel;
 class ProjectPaths;
 class QAction;
@@ -273,6 +274,7 @@ private:
     bool prepareWorkspaceOperation();
     void focusOutputField(QLineEdit *field);
     void reportBuildFailure(const BuildResult &result);
+    void showBuildDiagnostics();
     void reportOutputIssue(QLineEdit *field, const QString &message);
     bool validateOutputDirectories(QLineEdit *destination);
     void clearCompletedExport();
@@ -377,6 +379,8 @@ private:
     QAction *m_stopAction = nullptr;
     QDockWidget *m_buildDock = nullptr;
     QDockWidget *m_workspaceDock = nullptr;
+    // Optional history provider for reviewed repairs and contract-only updates.
+    std::function<bool(const QString &, const QString &, QString *)> m_beforeWorkspaceChange;
     WorkspaceBrowserWidget *m_workspaceBrowser = nullptr;
     QFormLayout *m_buildForm = nullptr;
     QScrollArea *m_buildFormScroll = nullptr;
@@ -398,6 +402,8 @@ private:
     QLineEdit *m_cmakeExecutableEdit = nullptr;
     QLineEdit *m_configureArgumentsEdit = nullptr;
     QPushButton *m_buildProjectButton = nullptr;
+    QPushButton *m_diagnoseBuild = nullptr;
+    std::shared_ptr<BuildRepair::Report> m_failedBuild;
     QPushButton *m_exportProjectButton = nullptr;
     QPlainTextEdit *m_buildLog = nullptr;
     QStringList m_buildArguments;

@@ -245,18 +245,25 @@ void ReviewCodeEdit::trackEdit(int start, int removed, int added)
     if (count || !inserted.isEmpty()) m_lineNumberArea->update();
 }
 
+void ReviewCodeEdit::setFirstLineNumber(int line)
+{
+    m_firstLine = std::max(1, line);
+    updateLineNumberAreaWidth();
+    m_lineNumberArea->update();
+}
+
 int ReviewCodeEdit::lineNumberForBlock(const QTextBlock &block) const
 {
     if (!block.isValid()) return 0;
     const auto index = literalIndex(block.position());
     if (index && m_literals.at(index - 1).position == block.position() - 1) return 0;
-    return block.blockNumber() + 1 - static_cast<int>(index);
+    return block.blockNumber() + m_firstLine - static_cast<int>(index);
 }
 
 int ReviewCodeEdit::lineNumberAreaWidth() const
 {
     int digits = 1;
-    int maxBlock = std::max(1, blockCount());
+    int maxBlock = std::max(1, blockCount()) + m_firstLine - 1;
     while (maxBlock >= 10) {
         maxBlock /= 10;
         ++digits;

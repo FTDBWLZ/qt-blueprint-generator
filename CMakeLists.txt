@@ -64,6 +64,8 @@ qt_add_library(BlueprintEditorCore STATIC
     src/app/generation_controller.h
     src/app/validation_diagnostics_dialog.cpp
     src/app/validation_diagnostics_dialog.h
+    src/app/build_repair_dialog.cpp
+    src/app/build_repair_dialog.h
     src/app/main_window.cpp
     src/app/main_window.h
     src/app/project_paths.cpp
@@ -121,6 +123,10 @@ qt_add_library(BlueprintEditorCore STATIC
     src/workspace/external_code_importer.h
     src/workspace/build_service.cpp
     src/workspace/build_service.h
+    src/workspace/build_diagnostics.cpp
+    src/workspace/build_repair.h
+    src/workspace/build_repair.cpp
+    src/workspace/build_repair_suggestion.cpp
     src/workspace/runtime_launcher.cpp
     src/workspace/runtime_launcher.h
     src/workspace/project_exporter.cpp

@@ -5,6 +5,8 @@
 #include "app/blueprint_v2_layout.h"
 #include "app/blueprint_v2_view.h"
 #include "app/workspace_browser_widget.h"
+#include "app/build_repair_dialog.h"
+#include "app/review_diff_widget.h"
 #include <QStatusBar>
 #include "ai/ai_client.h"
 #include "app/candidate_review_dialog.h"
@@ -257,6 +259,42 @@ bool v2AcceptAllCandidates(MainWindow &w, bool closeReview = true) {
     if (closeReview) dialog->reject();
     return true;
 }
+// Reuse a real project and compiler after the ordinary build/export checks.
+// Only the previously accepted module is changed. The UI must revalidate its
+// manual edit, run a single user-requested rebuild and then enable Run again.
+void verifyRepairAndRebuild(MainWindow &w, const QTemporaryDir &workspace)
+{
+    const auto source = workspace.filePath("generated-project/src/modules/compute/implementation/compute.cpp");
+    const auto original = read(source);
+    QVERIFY(!original.isEmpty());
+    write(source, "#error repair_demo\n" + original);
+    QSignalSpy builds(w.findChild<BuildService *>(), &BuildService::finished);
+    w.findChild<QAction *>("toolbarBuildAction")->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(builds.size(), 1, 120000);
+    QVERIFY(!qvariant_cast<BuildResult>(builds.first().first()).success);
+    auto *diagnose = w.findChild<QPushButton *>("diagnoseBuildButton");
+    QVERIFY(diagnose && !diagnose->isHidden() && diagnose->isEnabled());
+    diagnose->click();
+    auto *dialog = w.findChild<BuildRepairDialog *>();
+    QVERIFY(dialog);
+    auto *editor = dialog->findChild<ReviewCodeEdit *>("buildRepairEditor");
+    QVERIFY(editor);
+    QCOMPARE(editor->sourceText(), "#error repair_demo");
+    editor->setSourceText("// reviewed repair");
+    auto *apply = dialog->findChild<QPushButton *>("buildRepairApply");
+    QTRY_VERIFY(apply->isEnabled());
+    dialog->findChild<QCheckBox *>("buildRepairRebuild")->setChecked(true);
+    apply->click();
+    auto *confirm = dialog->findChild<QMessageBox *>("buildRepairApplyConfirmation");
+    QVERIFY(confirm);
+    QCOMPARE(read(source), "#error repair_demo\n" + original);
+    confirm->button(QMessageBox::Yes)->click();
+    QTRY_COMPARE_WITH_TIMEOUT(builds.size(), 2, 120000);
+    QVERIFY(qvariant_cast<BuildResult>(builds.last().first()).success);
+    QCOMPARE(read(source), "// reviewed repair\n" + original);
+    QVERIFY(diagnose->isHidden());
+}
+
 bool v2BuildAndExport(MainWindow &w, QTemporaryDir &root, QString *error) {
     const QString cmake = QStringLiteral(RUNTIME_CMAKE_COMMAND);
     const QString makeProgram = QStringLiteral(RUNTIME_MAKE_PROGRAM);
@@ -2785,6 +2823,7 @@ private slots:
      if (buildError.contains(QStringLiteral("unavailable"))) QSKIP(qPrintable(buildError));
      QFAIL(qPrintable(buildError));
    }
+   verifyRepairAndRebuild(w, workspace);
    if (QStringLiteral(RUNTIME_CMAKE_GENERATOR) == "Ninja") {
        auto *run = w.findChild<QAction *>("runGeneratedAction");
        auto *stop = w.findChild<QAction *>("stopGeneratedAction");

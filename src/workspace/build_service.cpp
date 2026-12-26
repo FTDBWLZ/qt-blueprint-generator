@@ -180,6 +180,8 @@ void BuildService::startStage(BuildStage stage)
         arguments.append(m_request.configureArguments);
     } else {
         m_result.buildStarted = true;
+        m_result.buildOutputOffset = m_result.standardOutput.size();
+        m_result.buildErrorOffset = m_result.standardError.size();
         arguments = {QStringLiteral("--build"), m_request.buildDirectory};
         arguments.append(m_request.buildArguments);
     }

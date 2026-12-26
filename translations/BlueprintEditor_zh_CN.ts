@@ -608,6 +608,12 @@ Read-only snapshot
         <message><source>Save</source><translation>保存</translation></message>
         <message><source>Save As...</source><translation>另存为...</translation></message>
         <message><source>Blueprint</source><translation>蓝图</translation></message>
+        <message><source>Before applying a build repair</source><translation>应用构建修复前</translation></message>
+        <message><source>Diagnose build…</source><translation>诊断构建…</translation></message>
+        <message><source>Diagnose the failure in Output settings</source><translation>在输出设置中诊断构建失败</translation></message>
+        <message><source>Reviewed repair saved as a local edit.
+</source><translation>已将审阅通过的修复保存为本地修改。
+</translation></message>
         <message><source>Build</source><translation>构建</translation></message>
         <message><source>Export</source><translation>导出</translation></message>
         <message><source>Edit</source><translation>编辑</translation></message>
@@ -816,6 +822,81 @@ Read-only snapshot
         <name>QObject</name>
         <message><source>configure</source><translation>配置</translation></message>
         <message><source>build</source><translation>构建</translation></message>
+    </context>
+    <context>
+        <name>BuildRepair::Issue</name>
+        <message><source>Environment</source><translation>环境问题</translation></message>
+        <message><source>Source code</source><translation>源码错误</translation></message>
+        <message><source>Configuration</source><translation>配置问题</translation></message>
+        <message><source> · Node %1</source><translation> · 节点 %1</translation></message>
+        <message><source>CMake could not start or is out of date. Select the full path to CMake 3.22 or later in Advanced settings.</source><translation>无法启动 CMake 或版本过旧。请在高级设置中选择 CMake 3.22 或更新版本的完整路径。</translation></message>
+        <message><source>The build tool is missing. Install the tool for your generator, put it on PATH and restart the editor.</source><translation>缺少构建工具。请安装生成器对应的工具，将其加入 PATH，然后重启编辑器。</translation></message>
+        <message><source>CMake could not find a usable C++ compiler. Install the compiler matching your Qt kit and check PATH.</source><translation>CMake 未找到可用的 C++ 编译器。请安装与 Qt 套件匹配的编译器并检查 PATH。</translation></message>
+        <message><source>Qt is incomplete or was not found. Set the Qt prefix to the matching kit with Qt Widgets and Qt Test.</source><translation>找不到 Qt 或安装不完整。请选择包含 Qt Widgets 和 Qt Test 的匹配套件目录。</translation></message>
+        <message><source>The build could not write a file. Check free space and permissions, and close programs using the build output.</source><translation>构建时无法写入文件。请检查剩余空间和权限，关闭占用构建产物的程序。</translation></message>
+        <message><source>The build folder belongs to another source or generator. Choose a new empty build folder.</source><translation>构建目录缓存了其他工程或生成器。请选择新的空目录。</translation></message>
+        <message><source>CMake does not recognize the generator. Check cmake --help and use an installed generator such as Ninja.</source><translation>CMake 无法识别所选生成器。请通过 cmake --help 查看可用项，选择已安装的生成器，例如 Ninja。</translation></message>
+        <message><source>CMake could not configure this project. Check the reported CMake location, dependencies and Advanced settings.</source><translation>CMake 无法完成配置。请检查报错位置的 CMake 指令、依赖项和高级设置。</translation></message>
+        <message><source>The linker could not assemble the program. Check that each declaration has one matching definition and all libraries are linked.</source><translation>链接器无法生成程序。请检查每个声明是否有唯一且匹配的定义，并核对依赖库是否都已链接。</translation></message>
+        <message><source>An included file was not found. Check the header name and include path, and install missing dependencies.</source><translation>找不到引用的文件。请核对头文件名和包含路径，并安装缺少的依赖。</translation></message>
+        <message><source>The compiler expected different syntax. Check brackets, quotes and semicolons on this line and the one above.</source><translation>编译器发现语法错误。请检查这一行和上一行的括号、引号和分号。</translation></message>
+        <message><source>The compiler could not resolve a name. Check its spelling, scope, declaration and required includes.</source><translation>编译器无法识别名称。请检查拼写、作用域、声明及所需的头文件。</translation></message>
+        <message><source>The supplied value or arguments do not match the declaration. Check types and the order of arguments.</source><translation>传入的值或实参与声明不匹配。请检查类型和参数顺序。</translation></message>
+        <message><source>Compilation failed at this location. Compare the code with the module's declared interface.</source><translation>此处编译失败。请对照模块声明的接口检查代码。</translation></message>
+        <message><source>No source location could be verified. Check the first error in the build output and the selected build tools.</source><translation>无法确认出错的源码位置。请从构建日志中的首条错误入手，检查已选的构建工具。</translation></message>
+    </context>
+    <context>
+        <name>BuildRepair::Source</name>
+        <message><source>The project, review or file changed. No repair was applied. Build again to refresh the location.</source><translation>工程、审阅状态或文件已变化。未写入修复，请重新构建以刷新位置。</translation></message>
+        <message><source>The change is empty, too large or contains unsupported characters.</source><translation>改动为空、过大或包含不支持的字符。</translation></message>
+        <message><source>Could not stage the repair. Check free space and file permissions.</source><translation>无法暂存修复。请检查剩余空间和文件权限。</translation></message>
+        <message><source>Could not save the repair. Close other programs using the file and try again.</source><translation>无法保存修复。请关闭占用该文件的其他程序后重试。</translation></message>
+    </context>
+    <context>
+        <name>BuildRepairDialog</name>
+        <message><source>Write the explanation in English.</source><translation>请用简体中文说明原因。</translation></message>
+        <message><source>Remove invisible control characters or paragraph separators to review this change.</source><translation>请移除不可见的控制字符或段落分隔符，再审阅改动。</translation></message>
+        <message><source>Compare the current file and proposed repair before applying.</source><translation>应用改动前，请对比当前文件和建议修复。</translation></message>
+        <message><source>Cancel</source><translation>取消</translation></message>
+        <message><source>Apply change</source><translation>应用改动</translation></message>
+        <message><source>Diagnose build failure</source><translation>诊断构建失败</translation></message>
+        <message><source>Build errors</source><translation>构建错误</translation></message>
+        <message><source>Current file</source><translation>当前文件</translation></message>
+        <message><source>Proposed repair</source><translation>建议修复</translation></message>
+        <message><source>Replace line</source><translation>替换行号</translation></message>
+        <message><source>Preview AI request…</source><translation>预览 AI 请求…</translation></message>
+        <message><source>Stop request</source><translation>停止请求</translation></message>
+        <message><source>Reject changes</source><translation>拒绝改动</translation></message>
+        <message><source>Replacement code</source><translation>替换代码</translation></message>
+        <message><source>Rebuild once after applying</source><translation>应用后重新构建一次</translation></message>
+        <message><source>Apply reviewed change…</source><translation>应用已审阅的改动…</translation></message>
+        <message><source>Close</source><translation>关闭</translation></message>
+        <message><source>Request stopped. No files were changed.</source><translation>已停止请求，未改动文件。</translation></message>
+        <message><source>Read-only. Check the reported file and finish any pending reviews. Only verified, accepted module files in the active project can be repaired.</source><translation>此处只读。请检查报错文件，先完成待处理的审阅。仅当前工程中已接受且通过核验的模块文件可修复。</translation></message>
+        <message><source>Use the local build settings or check dependencies, then rebuild. No AI request is needed.</source><translation>请在本机检查构建设置或依赖，然后重新构建。无需请求 AI。</translation></message>
+        <message><source>This file has local edits. Compare them carefully. You can edit the selected line without AI.</source><translation>文件包含本地修改，请仔细对比。无需 AI 即可编辑所选行。</translation></message>
+        <message><source>Edit the selected line locally or preview one AI request. Nothing is saved until you apply a change.</source><translation>可直接编辑所选行，或预览一次 AI 请求。应用改动前不会写入文件。</translation></message>
+        <message><source>The replacement is too long. Shorten it to at most 8192 characters.</source><translation>替换内容过长，请缩短到 8192 个字符以内。</translation></message>
+        <message><source>The project or file changed. Build again before requesting a repair.</source><translation>工程或文件已变化。请重新构建后再请求修复。</translation></message>
+        <message><source>This line cannot be safely anonymized. Choose another line or edit it locally.</source><translation>无法安全地隐去该行中的私有内容。请另选一行或直接在本机编辑。</translation></message>
+        <message><source>Check the provider and key in AI settings, or edit locally. No request was sent.</source><translation>请检查 AI 设置中的服务和密钥，或直接在本机编辑。未发送请求。</translation></message>
+        <message><source>Confirm one AI repair request</source><translation>确认本次 AI 修复请求</translation></message>
+        <message><source>Send this prompt once to %1 using %2? Charges may apply. Only the error category and masked line are included. Check the text below before sending.</source><translation>使用 %2 向 %1 发送一次请求？服务可能收费。请求仅含错误类别和隐去名称与值后的代码行，请核对下方内容。</translation></message>
+        <message><source>Send once</source><translation>发送一次</translation></message>
+        <message><source>The request, provider or file is no longer valid. Nothing was sent.</source><translation>请求、服务或文件已失效。未发送请求。</translation></message>
+        <message><source>Waiting for one suggestion. You can stop the request.</source><translation>正在等待修复建议，可随时停止请求。</translation></message>
+        <message><source>The file changed while waiting. The suggestion was discarded. Build again.</source><translation>等待期间文件已变化，已丢弃建议。请重新构建。</translation></message>
+        <message><source>The reply was not a safe one-line proposal. Review the line locally.</source><translation>回复未通过单行修复检查。请在本机检查所选行。</translation></message>
+        <message><source>The model proposed no change. Review the line locally.</source><translation>模型未提出改动。请在本机检查所选行。</translation></message>
+        <message><source>AI suggestion · %1</source><translation>AI 建议 · %1</translation></message>
+        <message><source>The request timed out. No retry was sent. You can edit locally.</source><translation>请求超时，未自动重试。可直接在本机编辑。</translation></message>
+        <message><source>AI repair failed. Check the provider or edit locally. No retry was sent.</source><translation>AI 修复失败，未自动重试。请检查服务或直接在本机编辑。</translation></message>
+        <message><source>The project, review or file changed. Build again to refresh the location.</source><translation>工程、审阅状态或文件已变化。请重新构建以刷新位置。</translation></message>
+        <message><source>Replace line %1 in %2 with the reviewed change? The repair will count as a local edit.</source><translation>将已审阅的改动写入 %2 的第 %1 行？此次修复将保留为本地修改。</translation></message>
+        <message><source>This file already contains local edits. The selected line will be replaced.</source><translation>此文件已有本地修改。所选行将被替换。</translation></message>
+        <message><source>The project will be rebuilt once. No AI request will be sent.</source><translation>将重新构建一次，不会发送 AI 请求。</translation></message>
+        <message><source>Apply reviewed repair</source><translation>应用已审阅的修复</translation></message>
+        <message><source>The file changed. No repair was applied. Build again.</source><translation>文件已变化，未写入修复。请重新构建。</translation></message>
     </context>
     <context>
         <name>ReviewDiffWidget</name>

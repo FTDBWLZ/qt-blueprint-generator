@@ -705,6 +705,14 @@ set_tests_properties(validation_diagnostics_dialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
 )
 
+qt_add_executable(tst_build_repair tst_build_repair.cpp)
+target_link_libraries(tst_build_repair PRIVATE BlueprintEditorCore Qt6::Test)
+add_test(NAME build_repair COMMAND tst_build_repair
+    -o "${CMAKE_CURRENT_BINARY_DIR}/build_repair-qt.txt,txt")
+set_tests_properties(build_repair PROPERTIES TIMEOUT 90
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_runtime_launcher tst_runtime_launcher.cpp)
 target_link_libraries(tst_runtime_launcher PRIVATE BlueprintEditorCore Qt6::Test)
 add_test(NAME runtime_launcher COMMAND tst_runtime_launcher
