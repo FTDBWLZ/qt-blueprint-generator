@@ -1,4 +1,5 @@
 #include "generation/blueprint_v2_runtime.h"
+#include "app/blueprint_v2_project_dialog.h"
 #include "blueprint/blueprint_validator.h"
 #include "generation/project_scaffolder.h"
 
@@ -42,8 +43,7 @@ QString sha256(const QString &value)
     return QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(), QCryptographicHash::Sha256).toHex());
 }
 
-QJsonObject compile(const QString &source, const QJsonObject &bundle,
-                    const QString &expectedSha256 = {}, QString *error = nullptr)
+QJsonObject askReader(const QJsonObject &request, QString *error = nullptr)
 {
     if (error) error->clear();
     QProcess process;
@@ -54,14 +54,6 @@ QJsonObject compile(const QString &source, const QJsonObject &bundle,
         if (error) *error = process.errorString();
         return {};
     }
-    const QJsonObject request{
-        {QStringLiteral("protocolVersion"), 2},
-        {QStringLiteral("requestId"), QStringLiteral("runtime-bridge")},
-        {QStringLiteral("operation"), QStringLiteral("compile")},
-        {QStringLiteral("sourceText"), source},
-        {QStringLiteral("expectedSha256"), expectedSha256.isEmpty() ? sha256(source) : expectedSha256},
-        {QStringLiteral("registry"), bundle},
-    };
     process.write(QJsonDocument(request).toJson(QJsonDocument::Compact));
     process.closeWriteChannel();
     if (!process.waitForFinished(30000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
@@ -75,6 +67,20 @@ QJsonObject compile(const QString &source, const QJsonObject &bundle,
         return {};
     }
     return reply.object();
+}
+
+QJsonObject compile(const QString &source, const QJsonObject &bundle,
+                    const QString &expectedSha256 = {}, QString *error = nullptr)
+{
+    const QJsonObject request{
+        {QStringLiteral("protocolVersion"), 2},
+        {QStringLiteral("requestId"), QStringLiteral("runtime-bridge")},
+        {QStringLiteral("operation"), QStringLiteral("compile")},
+        {QStringLiteral("sourceText"), source},
+        {QStringLiteral("expectedSha256"), expectedSha256.isEmpty() ? sha256(source) : expectedSha256},
+        {QStringLiteral("registry"), bundle},
+    };
+    return askReader(request, error);
 }
 
 QStringList treeSnapshot(const QString &root)
@@ -154,6 +160,57 @@ private slots:
         QCOMPARE(treeSnapshot(QStringLiteral(V2_GENERATION_FIXTURE_DIR)), before);
     }
 
+    void workflowReachesRuntimeContracts_data()
+    {
+        QTest::addColumn<QString>("prompt");
+        QTest::addColumn<QByteArray>("metaType");
+        QTest::newRow("text") << QString("Read text, replace dates, display it") << QByteArray("QMetaType::Int");
+        QTest::newRow("numbers") << QString("Read a price, calculate VAT, display it") << QByteArray("QMetaType::Double");
+        QTest::newRow("bytes") << QString("Read a binary stream, verify frames, display it") << QByteArray("QMetaType::QByteArray");
+        QTest::newRow("list") << QString("Scan a directory, sort files, show them") << QByteArray("QMetaType::QStringList");
+        QTest::newRow("record") << QString("Collect pressure and weight, check fields, show the result") << QByteArray("QMetaType::QVariantMap");
+    }
+
+    void workflowReachesRuntimeContracts()
+    {
+        QFETCH(QString, prompt);
+        QFETCH(QByteArray, metaType);
+        const auto registry = QJsonDocument::fromJson(readFile(BlueprintV2ProjectDialog::pipelineBundlePath())).object();
+        const QJsonObject unit{{"id", "desk"}, {"pluginId", "org.blueprint.qt"},
+                               {"targetId", "org.blueprint.qt/widgets"}, {"settings", QJsonObject()}};
+        const QJsonObject empty{{"schemaVersion", 2}, {"projectId", "weather"}, {"projectName", "Weather"},
+                                {"units", QJsonArray{unit}}, {"pluginLocks", registry["trustedLocks"]},
+                                {"nodes", QJsonArray()}, {"edges", QJsonArray()}, {"channels", QJsonArray()},
+                                {"driverBindings", QJsonArray()}, {"extensions", QJsonObject()}};
+        QJsonObject request{{"protocolVersion", 2}, {"requestId", "integration"}, {"operation", "suggest"},
+                            {"sourceText", QString::fromUtf8(QJsonDocument(empty).toJson())},
+                            {"registry", registry}, {"language", "en"}, {"mode", "draft"}, {"prompt", prompt}};
+        const auto suggestion = askReader(request)["result"].toObject();
+        QCOMPARE(suggestion["status"].toString(), QString("suggested"));
+        request.remove("mode");
+        request.remove("prompt");
+        request.remove("language");
+        request["operation"] = "preview";
+        request["edits"] = suggestion["edits"];
+        const auto prepared = askReader(request)["result"].toObject();
+        QCOMPARE(prepared["status"].toString(), QString("prepared"));
+        const auto source = prepared["sourceText"].toString();
+        QString error;
+        const auto plan = BlueprintV2Runtime::parseCompileReply(compile(source, registry), sha256(source), &error);
+        QVERIFY2(plan.has_value(), qPrintable(error));
+        QCOMPARE(plan->document.nodes.size(), 5);
+        QVERIFY(BlueprintValidator::validate(plan->document).isEmpty());
+
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        QVERIFY2(ProjectScaffolder::createRuntime(plan->document, workspace.path(), &error), qPrintable(error));
+        const auto controller = readFile(workspace.filePath("generated-project/src/runtime/workflow_controller.cpp"));
+        QVERIFY(controller.contains("modules/input/contract.h"));
+        QVERIFY(controller.contains("modules/stage-1/contract.h"));
+        QVERIFY(controller.contains("modules/page/contract.h"));
+        QCOMPARE(controller.count(metaType), 2);
+    }
+
     void rejectsForgedOrMismatchedReplies_data()
     {
         QTest::addColumn<QString>("mutation");
@@ -163,7 +220,7 @@ private slots:
                  QStringLiteral("document-digest"), QStringLiteral("core-digest"),
                  QStringLiteral("unit-digest-binding"), QStringLiteral("target-identity"),
                  QStringLiteral("runtime-model"), QStringLiteral("chain-entry"),
-                 QStringLiteral("control-edge"), QStringLiteral("factory-name"),
+                 QStringLiteral("control-edge"), QStringLiteral("factory-name"), QStringLiteral("typed-shape"),
                  QStringLiteral("missing-binding"), QStringLiteral("duplicate-port-name"),
                  QStringLiteral("wrong-binding-source"), QStringLiteral("ui-page-not-terminal"),
                  QStringLiteral("project-name")})
@@ -214,7 +271,11 @@ private slots:
                     body[QStringLiteral("controlEdges")] = edges;
                 } else {
                     auto steps = body[QStringLiteral("executionSteps")].toArray();
-                    if (mutation == QStringLiteral("factory-name")) {
+                    if (mutation == QStringLiteral("typed-shape")) {
+                        auto step = steps[0].toObject();
+                        step[QStringLiteral("sourceTypeId")] = QStringLiteral("org.blueprint.qt/list-source");
+                        steps[0] = step;
+                    } else if (mutation == QStringLiteral("factory-name")) {
                         auto step = steps[0].toObject();
                         step[QStringLiteral("factoryName")] = QStringLiteral("createModule_0000000000000000");
                         steps[0] = step;

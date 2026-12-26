@@ -44,20 +44,28 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
-    enum class Stage { Idle, Online, Suggest, Preview };
+    enum class Stage { Idle, Preflight, Confirm, Online, Suggest, Preview, Closed };
     QString mode() const;
     void changeMode();
     void setStage(Stage stage, const QString &status);
     void invalidate(const QString &message);
+    void showOrigin(const QString &text);
+    void clarify(const QString &origin);
     void requestSuggestion(const QJsonValue &edits = QJsonValue::Undefined);
     void askProvider();
+    bool preflightCurrent() const;
+    void confirmProvider();
+    void sendToProvider(const AiProviderSettings &provider, const QString &task);
     void receiveSuggestion(const QJsonObject &reply, const QString &error);
     void showPreview(const QJsonObject &reply);
     void editConnection(int index);
     void updateConnection();
     void fit();
+    void zoomPreview(qreal factor);
 
     const BlueprintSuggestionContext m_context;
+    const QString m_families;
+    const bool m_workflow;
     BlueprintV2Reader *m_reader = nullptr;
     QComboBox *m_mode = nullptr;
     QPlainTextEdit *m_prompt = nullptr;
@@ -65,17 +73,21 @@ private:
     QPushButton *m_online = nullptr;
     QPushButton *m_validate = nullptr;
     QPushButton *m_apply = nullptr;
+    QLabel *m_origin = nullptr;
     QLabel *m_status = nullptr;
     QLabel *m_impact = nullptr;
     QTableWidget *m_changes = nullptr;
     QTabWidget *m_tabs = nullptr;
     QGraphicsView *m_graph = nullptr;
+    qreal m_fitScale = 1.0;
+    bool m_manualEdits = false;
     BlueprintV2View *m_snapshot = nullptr;
     QComboBox *m_edge = nullptr;
     QComboBox *m_from = nullptr;
     QComboBox *m_to = nullptr;
     QPlainTextEdit *m_details = nullptr;
     Stage m_stage = Stage::Idle;
+    QString m_checkedPrompt, m_checkedMode, m_previousStatus;
     QJsonArray m_combined;
     QJsonObject m_result, m_preview;
     QPointer<IAiClient> m_client;

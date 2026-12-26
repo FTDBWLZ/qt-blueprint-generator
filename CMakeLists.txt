@@ -73,6 +73,7 @@ qt_add_library(BlueprintEditorCore STATIC
     src/app/blueprint_v2_reader.h
     src/app/blueprint_suggestion_dialog.cpp
     src/app/blueprint_suggestion_dialog.h
+    src/blueprint/qt_pipeline_nodes.h
     src/app/blueprint_v2_project_dialog.cpp
     src/app/blueprint_v2_project_dialog.h
     src/app/blueprint_v2_view.cpp
@@ -150,6 +151,7 @@ qt_add_resources(BlueprintEditorCore "qt_editor_catalog"
     PREFIX "/qt-editor-catalog"
     BASE "${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor"
     FILES "${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor/trust.json"
+          "${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor/pipeline.json"
 )
 
 target_include_directories(BlueprintEditorCore PUBLIC

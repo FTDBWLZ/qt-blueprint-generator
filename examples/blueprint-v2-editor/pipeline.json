@@ -1,0 +1,489 @@
+{
+  "descriptors": [
+    {
+      "descriptorVersion": "1.0-draft",
+      "manifest": {
+        "manifestVersion": "1.0-draft",
+        "pluginId": "org.blueprint.qt",
+        "package": "blueprint-qt-target",
+        "version": "0.2.0",
+        "pluginApiVersion": "1.0-draft",
+        "supportedBlueprintSchemas": [2],
+        "nodeTypes": [
+          "org.blueprint.qt/start",
+          "org.blueprint.qt/end",
+          "org.blueprint.qt/logic-module",
+          "org.blueprint.qt/ui-page",
+          "org.blueprint.qt/transform",
+          "org.blueprint.qt/value-source",
+          "org.blueprint.qt/value-transform",
+          "org.blueprint.qt/value-page",
+          "org.blueprint.qt/list-source",
+          "org.blueprint.qt/list-transform",
+          "org.blueprint.qt/list-page",
+          "org.blueprint.qt/bytes-source",
+          "org.blueprint.qt/bytes-transform",
+          "org.blueprint.qt/bytes-page",
+          "org.blueprint.qt/record-source",
+          "org.blueprint.qt/record-transform",
+          "org.blueprint.qt/record-page"
+        ],
+        "targets": ["org.blueprint.qt/widgets"],
+        "capabilities": ["nodes.define", "types.define", "target.lower", "connections.validate"],
+        "dependencies": [{"pluginId": "org.blueprint.core", "version": "0.1.0"}]
+      },
+      "nodeDefinitions": [
+        {
+          "typeId": "org.blueprint.qt/start",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "Start",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "Start"}
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/end",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "End",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "End"}
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/logic-module",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "Logic Module",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "Logic Module"},
+              "description": {"type": "string", "minLength": 1, "default": "Produce a message and count"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "count-out", "name": "count", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/int@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/ui-page",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "UI Page",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "UI Page"},
+              "description": {"type": "string", "minLength": 1, "default": "Display message and count"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "count-in", "name": "count", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/int@1", "maxConnections": 1}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/transform",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "int transform",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "int transform"},
+              "description": {"type": "string", "minLength": 1, "default": "Process the message and count and pass on the results"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "count-in", "name": "count", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/int@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "count-out", "name": "count", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/int@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/value-source",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "double source",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "double source"},
+              "description": {"type": "string", "minLength": 1, "default": "Produce a message and value"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "value-out", "name": "value", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/double@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/value-transform",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "double transform",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "double transform"},
+              "description": {"type": "string", "minLength": 1, "default": "Process the message and value and pass on the results"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "value-in", "name": "value", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/double@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "value-out", "name": "value", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/double@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/value-page",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "double page",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "double page"},
+              "description": {"type": "string", "minLength": 1, "default": "Show the message and value"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "value-in", "name": "value", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/double@1", "maxConnections": 1}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/list-source",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QStringList source",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QStringList source"},
+              "description": {"type": "string", "minLength": 1, "default": "Produce a message and items"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "items-out", "name": "items", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QStringList@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/list-transform",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QStringList transform",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QStringList transform"},
+              "description": {"type": "string", "minLength": 1, "default": "Process the message and items and pass on the results"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "items-in", "name": "items", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QStringList@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "items-out", "name": "items", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QStringList@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/list-page",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QStringList page",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QStringList page"},
+              "description": {"type": "string", "minLength": 1, "default": "Show the message and items"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "items-in", "name": "items", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QStringList@1", "maxConnections": 1}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/bytes-source",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QByteArray source",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QByteArray source"},
+              "description": {"type": "string", "minLength": 1, "default": "Produce a message and bytes"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "bytes-out", "name": "bytes", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QByteArray@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/bytes-transform",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QByteArray transform",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QByteArray transform"},
+              "description": {"type": "string", "minLength": 1, "default": "Process the message and bytes and pass on the results"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "bytes-in", "name": "bytes", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QByteArray@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "bytes-out", "name": "bytes", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QByteArray@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/bytes-page",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QByteArray page",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QByteArray page"},
+              "description": {"type": "string", "minLength": 1, "default": "Show the message and bytes"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "bytes-in", "name": "bytes", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QByteArray@1", "maxConnections": 1}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/record-source",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QVariantMap source",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QVariantMap source"},
+              "description": {"type": "string", "minLength": 1, "default": "Produce a message and record"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "record-out", "name": "record", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QVariantMap@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/record-transform",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QVariantMap transform",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QVariantMap transform"},
+              "description": {"type": "string", "minLength": 1, "default": "Process the message and record and pass on the results"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "record-in", "name": "record", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QVariantMap@1", "maxConnections": 1},
+            {"id": "message-out", "name": "message", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QString@1"},
+            {"id": "record-out", "name": "record", "direction": "out", "kind": "data", "typeId": "org.blueprint.qt/QVariantMap@1"}
+          ]
+        },
+        {
+          "typeId": "org.blueprint.qt/record-page",
+          "nodeDefinitionVersion": "1.0.0-draft.1",
+          "title": "QVariantMap page",
+          "supportedTargets": ["org.blueprint.qt/widgets"],
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "default": "QVariantMap page"},
+              "description": {"type": "string", "minLength": 1, "default": "Show the message and record"}
+            },
+            "required": ["name", "description"],
+            "additionalProperties": false
+          },
+          "portMode": "static",
+          "ports": [
+            {"id": "flow-in", "name": "Flow", "direction": "in", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "flow-out", "name": "Flow", "direction": "out", "kind": "control", "typeId": "org.blueprint.core/control-flow@1", "maxConnections": 1},
+            {"id": "message-in", "name": "message", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QString@1", "maxConnections": 1},
+            {"id": "record-in", "name": "record", "direction": "in", "kind": "data", "typeId": "org.blueprint.qt/QVariantMap@1", "maxConnections": 1}
+          ]
+        }
+      ],
+      "types": [
+        {
+          "typeId": "org.blueprint.qt/QString@1",
+          "compatibleTo": []
+        },
+        {
+          "typeId": "org.blueprint.qt/int@1",
+          "compatibleTo": []
+        },
+        {
+          "typeId": "org.blueprint.qt/double@1",
+          "compatibleTo": []
+        },
+        {
+          "typeId": "org.blueprint.qt/QStringList@1",
+          "compatibleTo": []
+        },
+        {
+          "typeId": "org.blueprint.qt/QByteArray@1",
+          "compatibleTo": []
+        },
+        {
+          "typeId": "org.blueprint.qt/QVariantMap@1",
+          "compatibleTo": []
+        }
+      ],
+      "targets": [
+        {
+          "targetId": "org.blueprint.qt/widgets",
+          "supportedNodeDefinitions": [
+            {"typeId": "org.blueprint.qt/start", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/end", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/logic-module", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/ui-page", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/transform", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/value-source", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/value-transform", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/value-page", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/list-source", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/list-transform", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/list-page", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/bytes-source", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/bytes-transform", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/bytes-page", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/record-source", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/record-transform", "nodeDefinitionVersion": "1.0.0-draft.1"},
+            {"typeId": "org.blueprint.qt/record-page", "nodeDefinitionVersion": "1.0.0-draft.1"}
+          ]
+        }
+      ],
+      "bridges": []
+    },
+    {
+      "descriptorVersion": "1.0-draft",
+      "manifest": {
+        "manifestVersion": "1.0-draft",
+        "pluginId": "org.blueprint.core",
+        "package": "blueprint-core",
+        "version": "0.1.0",
+        "pluginApiVersion": "1.0-draft",
+        "supportedBlueprintSchemas": [2],
+        "nodeTypes": [],
+        "targets": [],
+        "capabilities": ["types.define"],
+        "dependencies": []
+      },
+      "nodeDefinitions": [],
+      "types": [{"typeId": "org.blueprint.core/control-flow@1", "compatibleTo": []}],
+      "targets": [],
+      "bridges": []
+    }
+  ],
+  "trustedLocks": [
+    {"pluginId": "org.blueprint.qt", "package": "blueprint-qt-target", "version": "0.2.0", "sha256": "7df1a6aeec212d46fc0257282aad88f40a4f9c46ec8fbe3c5e6dd4b033564224", "pluginApiVersion": "1.0-draft"},
+    {"pluginId": "org.blueprint.core", "package": "blueprint-core", "version": "0.1.0", "sha256": "f2bd240a898a5589aa1c76ca58d40e05d18319eb86cf079dbedfb6f6a36b2d5e", "pluginApiVersion": "1.0-draft"}
+  ]
+}

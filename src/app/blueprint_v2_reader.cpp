@@ -73,7 +73,7 @@ bool validReply(const QJsonObject &reply, const QString &id) {
     }
     return true;
 }
-bool validDocumentReply(const QJsonObject &reply, const QString &id, const QString &operation) {
+bool validDocumentReply(const QJsonObject &reply, const QString &id, const QString &operation, bool preflight) {
     if (reply["protocolVersion"] != 2 || reply["requestId"] != id || reply["operation"] != operation ||
         !reply["result"].isObject()) return false;
     const auto result = reply["result"].toObject();
@@ -83,6 +83,8 @@ bool validDocumentReply(const QJsonObject &reply, const QString &id, const QStri
         if (status == "failed")
             return result["writeState"] == "not-written" && stringFields(result, {"code", "message"})
                 && !result.contains("edits");
+        if (preflight)
+            return status == "eligible" && result["writeState"] == "not-written" && result.size() == 3;
         if (status != "suggested" || !result["edits"].isArray() || !result["changes"].isArray()
             || result["edits"].toArray().isEmpty() || result["changes"].toArray().isEmpty())
             return false;
@@ -246,11 +248,12 @@ void BlueprintV2Reader::load(const QString &directory,const QJsonObject &registr
 void BlueprintV2Reader::preview(const QString &source,const QJsonArray &edits,const QJsonObject &registry) { dispatch({{"protocolVersion",2},{"operation","preview"},{"sourceText",source},{"edits",edits},{"registry",registry}}); }
 void BlueprintV2Reader::save(const QString &directory,const QString &source,const QString &sha,const QJsonArray &edits,const QJsonObject &registry) { dispatch({{"protocolVersion",2},{"operation","save"},{"directory",directory},{"sourceText",source},{"expectedSha256",sha},{"edits",edits},{"registry",registry}}); }
 void BlueprintV2Reader::suggest(const QString &sourceText, const QJsonObject &registry, const QString &mode,
-                                const QString &prompt, const QString &language, const QJsonValue &edits)
+                                const QString &prompt, const QString &language, const QJsonValue &edits, bool preflight)
 {
     QJsonObject request{{"protocolVersion", 2}, {"operation", "suggest"}, {"sourceText", sourceText},
                         {"registry", registry}, {"mode", mode}, {"prompt", prompt}, {"language", language}};
     if (!edits.isUndefined()) request.insert("edits", edits);
+    if (preflight) request.insert("preflight", true);
     dispatch(request);
 }
 void BlueprintV2Reader::catalog(const QJsonObject &registry) {
@@ -308,7 +311,8 @@ void BlueprintV2Reader::dispatch(QJsonObject request) {
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError) {
         if (m_process == process) fail(tr("Reader process could not run. Check the configured Node runtime and entry point."));
     });
-    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [this, process](int code, QProcess::ExitStatus status) {
+    const bool preflight = request.value("preflight") == true;
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [this, process, preflight](int code, QProcess::ExitStatus status) {
         if (m_process != process) return;
         m_output += process->readAllStandardOutput();
         m_stderrBytes += process->readAllStandardError().size();
@@ -318,7 +322,7 @@ void BlueprintV2Reader::dispatch(QJsonObject request) {
         const QString decoded = decoder.decode(m_output);
         QJsonParseError parse;
         const auto json = QJsonDocument::fromJson(decoded.toUtf8(), &parse);
-        if (m_output.size() > MessageLimit || decoder.hasError() || parse.error != QJsonParseError::NoError || !json.isObject() || !(m_operation.isEmpty()?validReply(json.object(), m_requestId):validDocumentReply(json.object(),m_requestId,m_operation))) {
+        if (m_output.size() > MessageLimit || decoder.hasError() || parse.error != QJsonParseError::NoError || !json.isObject() || !(m_operation.isEmpty()?validReply(json.object(), m_requestId):validDocumentReply(json.object(),m_requestId,m_operation,preflight))) {
             fail(tr("Reader returned an invalid or uncorrelated reply.")); return;
         }
         m_process = nullptr;

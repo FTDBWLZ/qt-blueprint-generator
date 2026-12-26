@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { PluginRegistry } from "./plugin-registry.js";
-import { validateBlueprintWithDescriptors } from "./plugin-descriptors.js";
+import { compileRegistryValidation, validateBlueprintWithDescriptors } from "./plugin-descriptors.js";
 import { validateBlueprintSemantics } from "./semantic-validator.js";
 
 const load = (name: string): any => JSON.parse(readFileSync(new URL(`../../tests/fixtures/plugin-descriptors/${name}.json`, import.meta.url), "utf8"));
@@ -251,4 +251,47 @@ it("does not bypass structure validation or borrow trust pins from a failed regi
   expect(codes(r.register(load("descriptors"), []))).toContain("DESCRIPTOR_UNTRUSTED");
   expect(r.validate(null)).toContainEqual(expect.objectContaining({ code: "STRUCTURE_INVALID" }));
   expect(r.validate(load("blueprint"))).toContainEqual(expect.objectContaining({ code: "PLUGIN_UNTRUSTED", pluginId: "org.example.pipeline" }));
+});
+
+it("keeps stale or user-mutated failure diagnostics from authorizing a broken registry", () => {
+  const invalid = compileRegistryValidation(load("descriptors"), []);
+  expect(invalid.context).toBeUndefined();
+  const initial = structuredClone(invalid.diagnostics);
+  expect(initial.length).toBeGreaterThan(0);
+  invalid.diagnostics.splice(0);
+  const returned = invalid.validate(load("blueprint"));
+  expect(returned).toEqual(initial);
+  Object.assign(returned[0], { code: "CHANGED" });
+  expect(invalid.validate(load("blueprint"))).toEqual(initial);
+});
+
+it("reuses only the current registry's private schema generation", () => {
+  const descriptor = load("descriptors"), doc = load("blueprint");
+  const first = new PluginRegistry(), other = new PluginRegistry();
+  expect(first.register(descriptor, pins).diagnostics).toEqual([]);
+  expect(first.validate(doc)).toEqual([]);
+  // Same ID, version and pin in a different instance must not share a schema.
+  descriptor[0].nodeDefinitions[0].propertiesSchema.properties.label.type = "integer";
+  expect(other.register(descriptor, pins).diagnostics).toEqual([]);
+  expect(other.validate(doc)).toContainEqual(expect.objectContaining({ code: "NODE_PROPERTIES" }));
+  expect(first.validate(doc)).toEqual([]);
+  expect(validateBlueprintWithDescriptors(doc, descriptor, pins)).toEqual(other.validate(doc));
+  descriptor[0].nodeDefinitions[0].propertiesSchema.properties.label.type = "string";
+  expect(validateBlueprintWithDescriptors(doc, descriptor, pins)).toEqual([]);
+  expect(other.validate(doc)).toContainEqual(expect.objectContaining({ code: "NODE_PROPERTIES" }));
+
+  const removed = pins.map(pin => pin.pluginId);
+  expect(other.unregister(removed).diagnostics).toEqual([]);
+  expect(other.validate(doc)).toContainEqual(expect.objectContaining({ code: "PLUGIN_UNTRUSTED" }));
+  expect(other.register(descriptor, pins).diagnostics).toEqual([]);
+  expect(other.validate(doc)).toEqual([]);
+  expect(other.register(descriptor, pins).diagnostics).not.toEqual([]);
+  expect(other.validate(doc)).toEqual([]);
+  const source = doc.nodes.find((n: { typeId: string }) => n.typeId === "org.example.pipeline/source");
+  source.properties.label = 4;
+  expect(other.validate(doc)).toContainEqual(expect.objectContaining({ code: "NODE_PROPERTIES" }));
+  source.properties.label = "valid again";
+  expect(other.validate(doc)).toEqual([]);
+  source.ports[0].direction = "in";
+  expect(other.validate(doc)).toContainEqual(expect.objectContaining({ code: "NODE_PORT_CONTRACT" }));
 });

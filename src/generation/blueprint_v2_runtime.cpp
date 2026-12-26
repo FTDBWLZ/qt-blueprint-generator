@@ -1,4 +1,5 @@
 #include "generation/blueprint_v2_runtime.h"
+#include "blueprint/qt_pipeline_nodes.h"
 
 #include <QCryptographicHash>
 #include <QHash>
@@ -97,12 +98,12 @@ bool parseStep(const QJsonObject &step, qsizetype expectedOrder,
     const QString sourceTypeId = step.value(QStringLiteral("sourceTypeId")).toString();
     if (kind == QStringLiteral("LogicModule")) {
         result.node.type = NodeType::LogicModule;
-        if (sourceTypeId != QStringLiteral("org.blueprint.qt/logic-module")
+        if (!QtPipeline::logic(sourceTypeId)
             || step.value(QStringLiteral("baseClass")).toString() != QStringLiteral("QObject"))
             return fail(error, QStringLiteral("Compile reply LogicModule identity is inconsistent: %1").arg(result.node.id));
     } else if (kind == QStringLiteral("UiPage")) {
         result.node.type = NodeType::UiPage;
-        if (sourceTypeId != QStringLiteral("org.blueprint.qt/ui-page")
+        if (!QtPipeline::page(sourceTypeId)
             || step.value(QStringLiteral("baseClass")).toString() != QStringLiteral("QWidget"))
             return fail(error, QStringLiteral("Compile reply UiPage identity is inconsistent: %1").arg(result.node.id));
     } else {
@@ -158,7 +159,20 @@ bool parseStep(const QJsonObject &step, qsizetype expectedOrder,
         }
         return true;
     };
-    return parsePorts("inputs", true) && parsePorts("outputs", false);
+    if (!parsePorts("inputs", true) || !parsePorts("outputs", false)) return false;
+    if (const auto *family = QtPipeline::typedFamily(sourceTypeId)) {
+        const auto matches = [family](const auto &ports, const QString &suffix) {
+            return ports.size() == 2 && ports.value("message" + suffix).second == "QString"
+                && ports.value(family->field + suffix).second == family->type;
+        };
+        const bool inputs = sourceTypeId == family->source ? result.inputTypes.isEmpty()
+                                                           : matches(result.inputTypes, "-in");
+        const bool outputs = sourceTypeId == family->page ? result.outputTypes.isEmpty()
+                                                          : matches(result.outputTypes, "-out");
+        if (!inputs || !outputs)
+            return fail(error, QStringLiteral("Compile reply workflow ports do not match the module type: %1").arg(result.node.id));
+    }
+    return true;
 }
 
 bool parsePortRef(const QJsonObject &object, const char *idKey, const char *nameKey,

@@ -1,4 +1,4 @@
-import { assembleTrustedContext, validateBlueprintWithDescriptors, type PluginDescriptor, type NodeDefinitionDescriptor, type PortTypeDescriptor,
+import { assembleTrustedContext, compileRegistryValidation, type PluginDescriptor, type NodeDefinitionDescriptor, type PortTypeDescriptor,
   type TargetPolicyDescriptor, type BridgePolicyDescriptor } from "./plugin-descriptors.js";
 import type { Diagnostic, PluginLock, TrustedSemanticContext } from "./semantic-validator.js";
 
@@ -65,7 +65,11 @@ function snapshot(descriptors: readonly PluginDescriptor[], context: TrustedSema
 
 /** In-memory declarative metadata only. Caller verifies provenance and pins before registration. */
 export class PluginRegistry {
-  #state = snapshot([], assembleTrustedContext([], []).context!);
+  #published = {
+    state: snapshot([], assembleTrustedContext([], []).context!),
+    validate: compileRegistryValidation([], []).validate,
+  };
+  get #state() { return this.#published.state; }
 
   register(descriptors: unknown, trustedLocks: unknown): RegistryResult {
     let copiedDescriptors: unknown, copiedLocks: unknown;
@@ -79,10 +83,11 @@ export class PluginRegistry {
 
   #publish(descriptors: readonly unknown[], locks: readonly unknown[]): RegistryResult {
     try {
-      const result = assembleTrustedContext(descriptors, locks);
+      const result = compileRegistryValidation(descriptors, locks);
       if (!result.context) return { diagnostics: result.diagnostics };
       const candidate = snapshot(descriptors as readonly PluginDescriptor[], result.context);
-      this.#state = candidate; // The only state write: after every check and snapshot preparation succeeds.
+      // Publish both atomically, so failed registration can never leak a new validator.
+      this.#published = { state: candidate, validate: result.validate };
       return { diagnostics: [] };
     } catch { return failure("REGISTRY_PREPARATION_FAILED", "Could not prepare Registry snapshot; installed state is unchanged"); }
   }
@@ -110,6 +115,6 @@ export class PluginRegistry {
       .map(p => p.descriptor.manifest.pluginId));
   }
   validate(blueprint: unknown): Diagnostic[] {
-    return validateBlueprintWithDescriptors(blueprint, this.#state.plugins.map(p => p.descriptor), this.#state.context.pluginLocks);
+    return this.#published.validate(blueprint);
   }
 }

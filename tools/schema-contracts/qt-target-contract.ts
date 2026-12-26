@@ -27,8 +27,20 @@ export const QT_NODE_TYPE_IDS = Object.freeze({
   UiPage: "org.blueprint.qt/ui-page",
 } as const);
 
+// The bundled pipeline declares concrete source, processor and page types.
+// Resolve only these exact IDs. They retain their source identity in the IR,
+// but execute through the same two runtime contracts as the original library.
+export const QT_PIPELINES = Object.freeze({
+  count: { source: QT_NODE_TYPE_IDS.LogicModule, transform: "org.blueprint.qt/transform", page: QT_NODE_TYPE_IDS.UiPage, port: "count", type: "int" },
+  value: { source: "org.blueprint.qt/value-source", transform: "org.blueprint.qt/value-transform", page: "org.blueprint.qt/value-page", port: "value", type: "double" },
+  list: { source: "org.blueprint.qt/list-source", transform: "org.blueprint.qt/list-transform", page: "org.blueprint.qt/list-page", port: "items", type: "QStringList" },
+  bytes: { source: "org.blueprint.qt/bytes-source", transform: "org.blueprint.qt/bytes-transform", page: "org.blueprint.qt/bytes-page", port: "bytes", type: "QByteArray" },
+  record: { source: "org.blueprint.qt/record-source", transform: "org.blueprint.qt/record-transform", page: "org.blueprint.qt/record-page", port: "record", type: "QVariantMap" },
+} as const);
+export type Pipeline = (typeof QT_PIPELINES)[keyof typeof QT_PIPELINES];
+export type QtModuleTypeId = Pipeline["source" | "transform" | "page"];
 export type QtNodeKind = keyof typeof QT_NODE_TYPE_IDS;
-export type QtNodeTypeId = (typeof QT_NODE_TYPE_IDS)[QtNodeKind];
+export type QtNodeTypeId = (typeof QT_NODE_TYPE_IDS)[QtNodeKind] | QtModuleTypeId;
 
 export const QT_DATA_TYPES = Object.freeze([
   Object.freeze({ typeId: "org.blueprint.qt/bool@1", qtType: "bool", qtMetaType: "QMetaType::Bool" }),
@@ -55,6 +67,13 @@ export const QT_DATA_TYPE_IDS: readonly QtDataTypeId[] = Object.freeze(
 const nodeKindByTypeId = new Map<string, QtNodeKind>(
   (Object.entries(QT_NODE_TYPE_IDS) as [QtNodeKind, QtNodeTypeId][]).map(([kind, typeId]) => [typeId, kind]),
 );
+
+for (const pipeline of Object.values(QT_PIPELINES)) {
+  Object.freeze(pipeline);
+  nodeKindByTypeId.set(pipeline.source, "LogicModule");
+  nodeKindByTypeId.set(pipeline.transform, "LogicModule");
+  nodeKindByTypeId.set(pipeline.page, "UiPage");
+}
 
 const dataTypeById = new Map<string, QtDataTypeMapping>(
   QT_DATA_TYPES.map(entry => [entry.typeId, entry]),

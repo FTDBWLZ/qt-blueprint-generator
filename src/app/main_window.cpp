@@ -2113,8 +2113,12 @@ void MainWindow::suggestBlueprintEdits()
         // Never dispatch a save or a code generation request from this action.
         ++m_v2InteractionEpoch;
         const auto edits = dialog->editsFromBaseline();
+        const bool fromEmpty = m_v2Accepted["readResult"].toObject()["nodes"].toArray().isEmpty();
         m_v2History.push(preview, edits);
         applyV2HistoryState(preview, edits);
+        // The empty canvas is centred on the origin. Retaining that viewport
+        // would clip the first generated graph. Preserve later user pan/zoom.
+        if (fromEmpty) m_v2View->fitView();
         statusBar()->showMessage(edits.isEmpty() ? tr("Blueprint restored to the saved version.")
             : tr("Blueprint updated. Check the canvas and save before generating code."));
         emit v2PreviewFinished(true);
@@ -2513,7 +2517,7 @@ bool readProjectUtf8(const QString &path, qsizetype limit, QString &text)
     return file.error() == QFileDevice::NoError && bytes.size() <= limit && !decoder.hasError();
 }
 
-QString projectSourceIssue(const QString &directory)
+QString projectSourceIssue(const QString &directory, QJsonArray *locks = nullptr)
 {
     QString error;
     if (!WorkspaceFilePolicy::validatePathSpelling(directory, &error)) return error;
@@ -2521,7 +2525,9 @@ QString projectSourceIssue(const QString &directory)
     if (!readProjectUtf8(QDir(directory).filePath("blueprint.json"), 8 * 1024 * 1024, source))
         return MainWindow::tr("Cannot read blueprint.json as UTF-8 (limit: 8 MiB).");
     // This early check provides a clear diagnostic only. The reader remains authoritative.
-    if (QJsonDocument::fromJson(source.toUtf8()).object().value("schemaVersion") == 1)
+    const auto document = QJsonDocument::fromJson(source.toUtf8()).object();
+    if (locks) *locks = document["pluginLocks"].toArray();
+    if (document.value("schemaVersion") == 1)
         return MainWindow::tr("Schema 1 projects are no longer supported. The original files were not modified.");
     return {};
 }
@@ -2633,12 +2639,13 @@ void MainWindow::chooseOpenV2Project(const QString &suggestedDirectory) {
             showIssue(tr("Choose a folder containing blueprint.json or select the file itself."), directory);
             return;
         }
-        const auto sourceIssue = projectSourceIssue(project);
+        QJsonArray locks;
+        const auto sourceIssue = projectSourceIssue(project, &locks);
         if (!sourceIssue.isEmpty()) {
             showIssue(sourceIssue, directory);
             return;
         }
-        const auto path = builtIn->isChecked() ? BlueprintV2ProjectDialog::builtInBundlePath() : bundle->text();
+        const auto path = builtIn->isChecked() ? BlueprintV2ProjectDialog::builtInBundleFor(locks) : bundle->text();
         // Read only on explicit confirmation. Load the same declarations after the dialog closes.
         const auto bundleIssue = readProjectRegistry(path, selectedRegistry);
         if (!bundleIssue.isEmpty()) {

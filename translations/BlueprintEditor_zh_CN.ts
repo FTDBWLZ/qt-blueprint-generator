@@ -97,6 +97,8 @@
     </context>
     <context>
         <name>BlueprintV2ProjectDialog</name>
+        <message><source>Built-in Qt Widgets (typed workflows)</source><translation>内置 Qt Widgets（多步数据处理）</translation></message>
+        <message><source>Built-in Qt Widgets 0.1 (original library)</source><translation>内置 Qt Widgets 0.1（原版节点库）</translation></message>
         <message><source>Example: Button counter</source><translation>例如：按钮计数器</translation></message>
         <message><source>Choose a name and a parent folder. The editor creates a new folder for your project and manages build output separately.</source><translation>填写工程名称并选择父目录。编辑器会新建工程文件夹，单独管理构建产物。</translation></message>
         <message><source>Enter the full path of a local folder or use Browse.</source><translation>请输入本地文件夹的完整路径，或点击“浏览”选择。</translation></message>
@@ -115,7 +117,6 @@
         <message><source>Choose a trusted JSON file outside the project folder</source><translation>请选择工程目录外的可信 JSON 文件</translation></message>
         <message><source>Target</source><translation>目标</translation></message>
         <message><source>Available node types</source><translation>可用节点类型</translation></message>
-        <message><source>Built-in Qt Widgets (bundled with the editor)</source><translation>内置 Qt Widgets（随编辑器提供）</translation></message>
         <message><source>External JSON file</source><translation>外部 JSON 文件</translation></message>
         <message><source>No plugins</source><translation>无插件</translation></message>
         <message><source>Node library</source><translation>节点库</translation></message>
@@ -154,6 +155,9 @@
     </context>
     <context>
         <name>BlueprintV2View</name>
+        <message><source>%1 input</source><translation>%1 输入</translation></message>
+        <message><source>%1 processor</source><translation>%1 处理</translation></message>
+        <message><source>%1 page</source><translation>%1 页面</translation></message>
         <message><source>Double-click a node to edit it. Drag from a right output to a left input.</source><translation>双击节点可编辑属性。从右侧输出端口拖到左侧输入端口即可连线。</translation></message>
         <message><source>Select a node or connection to inspect it.</source><translation>选择节点或连线以查看详情。</translation></message>
         <message><source>%1 nodes · %2 connections</source><translation>%1 个节点 · %2 条连线</translation></message>
@@ -914,6 +918,22 @@ Read-only snapshot
     </context>
     <context>
         <name>BlueprintSuggestionDialog</name>
+        <message><source>Zoom out</source><translation>缩小预览</translation></message>
+        <message><source>Zoom in. Drag the graph to pan.</source><translation>放大预览，按住鼠标拖动可平移蓝图。</translation></message>
+        <message><source>Fit graph</source><translation>显示全图</translation></message>
+        <message><source>Show all proposed nodes</source><translation>显示所有建议节点</translation></message>
+        <message><source>Revise the description above and press Ctrl+Enter for a local preview. Asking AI again requires separate confirmation.</source><translation>修改上方的需求后，按 Ctrl+Enter 在本机预览。再次询问 AI 需要单独确认。</translation></message>
+        <message><source>Read a list of files, filter by extension, sort by name and display the results</source><translation>读入文件列表，按扩展名筛选，按名称排序，显示结果</translation></message>
+        <message><source>Add a validation step</source><translation>再添加数据校验步骤</translation></message>
+        <message><source>AI model · checked locally</source><translation>AI 模型建议 · 本地校验</translation></message>
+        <message><source>Offline rules · on this device</source><translation>离线规则 · 仅在本机处理</translation></message>
+        <message><source>Edited proposal · checked locally</source><translation>手动编辑的建议 · 本地校验</translation></message>
+        <message><source>Startup runs once. Live updates and interactions need page code. Review the steps before applying this draft.</source><translation>启动流程只执行一次。实时更新及交互需要在页面代码中实现。请核对各步骤后再应用草案。</translation></message>
+        <message><source>What input should the first step read? Add its source and format above.</source><translation>第一步要读取什么？请在上方补充数据来源和格式。</translation></message>
+        <message><source>What should the page show? Add the desired output above.</source><translation>页面要显示什么？请在上方补充期望的输出。</translation></message>
+        <message><source>Which operation should run first? List the steps above in order.</source><translation>应该先执行哪一步？请在上方按顺序列出步骤。</translation></message>
+        <message><source>This request needs an unsupported feature. Describe one startup sequence ending in one page.</source><translation>当前蓝图无法表达这项需求。请描述一条顺序执行的启动流程，以一个页面结束。</translation></message>
+        <message><source>AI model · clarification requested</source><translation>AI 模型 · 需要进一步说明</translation></message>
         <message><source>Cancel</source><translation>取消</translation></message>
         <message><source>Send to AI</source><translation>发送给 AI</translation></message>
         <message><source>Preview locally (Ctrl+Enter)</source><translation>本地预览（Ctrl+Enter）</translation></message>
@@ -948,6 +968,8 @@ Read-only snapshot
         <message><source>Change the step to 2</source><translation>把步长改为 2</translation></message>
         <message><source>Keep the description within 4,096 characters.</source><translation>请把描述控制在 4096 个字符以内。</translation></message>
         <message><source>Local preview stays on this device. Applying changes only updates the unsaved draft.</source><translation>本地预览不会联网。应用后只更新未保存的草稿。</translation></message>
+        <message><source>Checking this request locally before asking AI…</source><translation>正在本机检查请求，尚未发送给 AI…</translation></message>
+        <message><source>AI settings changed. Review the request again.</source><translation>AI 设置已更改，请重新核对请求。</translation></message>
         <message><source>Checking the proposed changes…</source><translation>正在校验建议的改动…</translation></message>
         <message><source>The edits could not be replayed. Check the fields and port types.</source><translation>无法重放这些编辑操作。请检查字段和端口类型。</translation></message>
         <message><source>No valid change was produced. Revise the description or edit the proposal.</source><translation>没有可用的改动。请修改描述或编辑建议。</translation></message>
@@ -960,7 +982,7 @@ Read-only snapshot
         <message><source>Only known Qt nodes with plain text names and descriptions can be sent. Check the node properties.</source><translation>只能发送已知的 Qt 节点，名称和描述都必须是纯文本。请检查节点属性。</translation></message>
         <message><source>This graph is too large to send. Use local preview.</source><translation>蓝图过大，无法发送。请使用本地预览。</translation></message>
         <message><source>Send to AI?</source><translation>发送给 AI？</translation></message>
-        <message><source>Send the description, node and port names, IDs, types and connections to %1 using %2? Review the request details first.</source><translation>要将描述、节点和端口名称、标识、类型及连线发送给 %1 的 %2 模型吗？请先核对请求详情。</translation></message>
+        <message><source>Send the description, node and port names, IDs, types and connections to %1 using %2? The service may charge for this request. Review the details first.</source><translation>要将描述、节点和端口名称、标识、类型及连线发送给 %1 的 %2 模型吗？本次请求可能收费，请先核对详情。</translation></message>
         <message><source>Waiting for a suggestion…</source><translation>正在等待建议…</translation></message>
         <message><source>The request timed out. Retry or use local preview.</source><translation>请求超时。请重试或使用本地预览。</translation></message>
         <message><source>The provider could not return a suggestion. Retry or use local preview.</source><translation>服务未能返回建议。请重试或使用本地预览。</translation></message>

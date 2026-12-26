@@ -239,8 +239,8 @@ private slots:
         directory->setText(project.path());
         QVERIFY(waitUntil([&] { return create->isEnabled(); }));
         QCOMPARE(dialog.targetId(), QStringLiteral("org.blueprint.qt/widgets"));
-        QCOMPARE(nodes->count(), 4);
-        const auto builtIn = QJsonDocument::fromJson(read(BlueprintV2ProjectDialog::builtInBundlePath())).object();
+        QCOMPARE(nodes->count(), 17);
+        const auto builtIn = QJsonDocument::fromJson(read(BlueprintV2ProjectDialog::pipelineBundlePath())).object();
         QVERIFY(!builtIn.isEmpty());
         QCOMPARE(dialog.registry(), builtIn);
         // New nodes need the editor's property defaults, absent from the offline generation fixture.
@@ -536,7 +536,21 @@ private slots:
         // A stale external path must never override the explicitly selected built-in library.
         source->setCurrentIndex(source->findData(QStringLiteral("builtin")));
         QVERIFY(waitUntil([&] { return accept->isEnabled(); }));
-        QCOMPARE(dialog.registry(), QJsonDocument::fromJson(read(BlueprintV2ProjectDialog::builtInBundlePath())).object());
+        const auto pipeline = QJsonDocument::fromJson(read(BlueprintV2ProjectDialog::pipelineBundlePath())).object();
+        QCOMPARE(dialog.registry(), pipeline);
+        QCOMPARE(BlueprintV2ProjectDialog::builtInBundleFor(pipeline["trustedLocks"].toArray()),
+                 BlueprintV2ProjectDialog::pipelineBundlePath());
+        source->setCurrentIndex(source->findData(QStringLiteral("original")));
+        QVERIFY(waitUntil([&] { return accept->isEnabled() && nodes->count() == 4; }));
+        const auto original = QJsonDocument::fromJson(read(BlueprintV2ProjectDialog::builtInBundlePath())).object();
+        QCOMPARE(dialog.registry(), original);
+        QCOMPARE(BlueprintV2ProjectDialog::builtInBundleFor(original["trustedLocks"].toArray()),
+                 BlueprintV2ProjectDialog::builtInBundlePath());
+        auto modified = pipeline["trustedLocks"].toArray();
+        auto pin = modified.first().toObject();
+        pin["sha256"] = QString(64, 'a');
+        modified.replace(0, pin);
+        QVERIFY(BlueprintV2ProjectDialog::builtInBundleFor(modified) != BlueprintV2ProjectDialog::pipelineBundlePath());
     }
 };
 

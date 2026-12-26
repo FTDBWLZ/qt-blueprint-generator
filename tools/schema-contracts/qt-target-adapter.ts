@@ -8,6 +8,7 @@ import {
   QT_DATA_TYPES,
   QT_DATA_TYPE_IDS,
   QT_NODE_TYPE_IDS,
+  QT_PIPELINES,
   QT_PLUGIN_ID,
   QT_RUNTIME_MODEL,
   QT_SUPPORTED_CORE_IR_VERSION,
@@ -22,6 +23,7 @@ import {
   type QtDataTypeMapping,
   type QtMetaTypeConstant,
   type QtNodeKind,
+  type QtModuleTypeId,
   type QtNodeTypeId,
   type QtRuntimePortType,
 } from "./qt-target-contract.js";
@@ -33,6 +35,7 @@ export {
   QT_DATA_TYPES,
   QT_DATA_TYPE_IDS,
   QT_NODE_TYPE_IDS,
+  QT_PIPELINES,
   QT_PLUGIN_ID,
   QT_RUNTIME_MODEL,
   QT_SUPPORTED_CORE_IR_VERSION,
@@ -89,7 +92,7 @@ export interface QtExecutionStepIR {
   readonly order: number;
   readonly nodeId: string;
   readonly kind: "LogicModule" | "UiPage";
-  readonly sourceTypeId: typeof QT_NODE_TYPE_IDS.LogicModule | typeof QT_NODE_TYPE_IDS.UiPage;
+  readonly sourceTypeId: QtModuleTypeId;
   readonly nodeDefinitionVersion: string;
   readonly name: string;
   readonly description: string;
@@ -686,6 +689,24 @@ export class QtTargetAdapter {
         }
       }
 
+      // Match the concrete IDs and payloads of the new typed aliases. The
+      // original two IDs are also valid in custom catalogs with other ports.
+      if (node.typeId !== QT_NODE_TYPE_IDS.LogicModule && node.typeId !== QT_NODE_TYPE_IDS.UiPage) {
+        const family = Object.values(QT_PIPELINES).find(f =>
+          node.typeId === f.source || node.typeId === f.transform || node.typeId === f.page);
+        if (family) {
+          const matches = (ports: ResolvedDataPort[], suffix: string) => ports.length === 2
+            && ports.some(p => p.port.id === "message" + suffix && p.mapping.qtType === "QString")
+            && ports.some(p => p.port.id === family.port + suffix && p.mapping.qtType === family.type);
+          const input = node.typeId === family.source ? !dataInPorts.length : matches(dataInPorts, "-in");
+          const output = node.typeId === family.page ? !dataOutPorts.length : matches(dataOutPorts, "-out");
+          if (!input || !output) {
+            add(QT_ADAPTER_DIAGNOSTIC_CODES.DATA_TYPE_UNSUPPORTED,
+              "Workflow ports must match the declared source, processor or page family", nodePath, nodeLoc);
+          }
+        }
+      }
+
       const expectedControlIn = kind === "Start" ? 0 : 1;
       const expectedControlOut = kind === "End" ? 0 : 1;
       if (controlInPorts.length !== expectedControlIn || controlOutPorts.length !== expectedControlOut) {
@@ -1095,7 +1116,7 @@ export class QtTargetAdapter {
         order,
         nodeId: info.node.id,
         kind: isUiPage ? "UiPage" : "LogicModule",
-        sourceTypeId: isUiPage ? QT_NODE_TYPE_IDS.UiPage : QT_NODE_TYPE_IDS.LogicModule,
+        sourceTypeId: info.node.typeId as QtModuleTypeId,
         nodeDefinitionVersion: info.node.nodeDefinitionVersion,
         name: info.name,
         description: info.description,

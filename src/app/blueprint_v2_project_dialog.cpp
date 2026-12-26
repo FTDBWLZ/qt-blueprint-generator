@@ -81,6 +81,27 @@ QString BlueprintV2ProjectDialog::builtInBundlePath() {
     return QStringLiteral(":/qt-editor-catalog/trust.json");
 }
 
+QString BlueprintV2ProjectDialog::pipelineBundlePath()
+{
+    builtInBundlePath(); // Initialize the resource even before the first project is opened.
+    return QStringLiteral(":/qt-editor-catalog/pipeline.json");
+}
+
+QString BlueprintV2ProjectDialog::builtInBundleFor(const QJsonArray &locks)
+{
+    // Only after the user opts into the built-in library. Project data can
+    // select one of two embedded resources, never an arbitrary trust source.
+    QFile file(pipelineBundlePath());
+    if (file.open(QIODevice::ReadOnly)) {
+        const auto pins = QJsonDocument::fromJson(file.readAll()).object()["trustedLocks"].toArray();
+        for (const auto &pin : pins) {
+            if (pin.toObject()["pluginId"] == "org.blueprint.qt" && locks.contains(pin))
+                return pipelineBundlePath();
+        }
+    }
+    return builtInBundlePath();
+}
+
 BlueprintV2ProjectDialog::BlueprintV2ProjectDialog(QWidget *parent)
     : QDialog(parent), m_reader(new BlueprintV2Reader(this)), m_registry(emptyRegistry()) {
     setObjectName(QStringLiteral("v2ProjectDialog"));
@@ -151,7 +172,8 @@ BlueprintV2ProjectDialog::BlueprintV2ProjectDialog(QWidget *parent)
 
     m_librarySource = new QComboBox(this);
     m_librarySource->setObjectName(QStringLiteral("v2ProjectLibrarySource"));
-    m_librarySource->addItem(tr("Built-in Qt Widgets (bundled with the editor)"), QStringLiteral("builtin"));
+    m_librarySource->addItem(tr("Built-in Qt Widgets (typed workflows)"), QStringLiteral("builtin"));
+    m_librarySource->addItem(tr("Built-in Qt Widgets 0.1 (original library)"), QStringLiteral("original"));
     m_librarySource->addItem(tr("External JSON file"), QStringLiteral("external"));
     m_librarySource->addItem(tr("No plugins"), QStringLiteral("none"));
     details->addRow(tr("Node library"), m_librarySource);
@@ -303,7 +325,8 @@ void BlueprintV2ProjectDialog::scheduleCatalog() {
 bool BlueprintV2ProjectDialog::readBundle(QString *error) {
     const auto source = m_librarySource->currentData().toString();
     QString path;
-    if (source == QStringLiteral("builtin")) path = builtInBundlePath();
+    if (source == QStringLiteral("builtin")) path = pipelineBundlePath();
+    else if (source == QStringLiteral("original")) path = builtInBundlePath();
     else if (source == QStringLiteral("external")) path = m_bundle->text();
     if (path.isEmpty()) {
         m_registry = emptyRegistry();

@@ -1,4 +1,5 @@
 #include "app/blueprint_v2_edit_dialog.h"
+#include "blueprint/qt_pipeline_nodes.h"
 #include "app/blueprint_v2_history.h"
 #include "app/plain_line_breaks.h"
 
@@ -288,9 +289,9 @@ void BlueprintV2EditDialog::setNodeType(const QString &typeId)
 {
     auto *editor = findChild<QPlainTextEdit *>("v2DescriptionEdit");
     if (!editor) return;
-    if (typeId == "org.blueprint.qt/logic-module")
+    if (QtPipeline::logic(typeId))
         editor->setPlaceholderText(tr("Describe the inputs, processing and result. For example, parse temperature and humidity from serial data and warn when either exceeds its limit."));
-    else if (typeId == "org.blueprint.qt/ui-page")
+    else if (QtPipeline::page(typeId))
         editor->setPlaceholderText(tr("Describe the page and its interactions. For example, center the greeting and show the count below it."));
     if (auto *hint = findChild<QLabel *>("v2DescriptionHint"))
         hint->setText(editor->placeholderText());

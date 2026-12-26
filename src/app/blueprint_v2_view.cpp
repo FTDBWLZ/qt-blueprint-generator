@@ -1,5 +1,6 @@
 #include "app/blueprint_v2_view.h"
 #include "app/blueprint_v2_router.h"
+#include "blueprint/qt_pipeline_nodes.h"
 #include "ui/theme.h"
 
 #include <QTimer>
@@ -102,8 +103,8 @@ QString nodeRoleName(const QString &type)
 {
     if (type == "org.blueprint.qt/start") return BlueprintV2View::tr("Start");
     if (type == "org.blueprint.qt/end") return BlueprintV2View::tr("End");
-    if (type == "org.blueprint.qt/ui-page") return BlueprintV2View::tr("Page");
-    if (type == "org.blueprint.qt/logic-module") return BlueprintV2View::tr("Logic");
+    if (QtPipeline::page(type)) return BlueprintV2View::tr("Page");
+    if (QtPipeline::logic(type)) return BlueprintV2View::tr("Logic");
     return {};
 }
 
@@ -111,8 +112,8 @@ QString libraryHint(const QString &type)
 {
     if (type == "org.blueprint.qt/start") return BlueprintV2View::tr("Start the flow here. Connect to the first task.");
     if (type == "org.blueprint.qt/end") return BlueprintV2View::tr("Connect the last task here to finish startup.");
-    if (type == "org.blueprint.qt/ui-page") return BlueprintV2View::tr("Show data and let users interact with a window.");
-    if (type == "org.blueprint.qt/logic-module") return BlueprintV2View::tr("Process inputs and pass the results to another node.");
+    if (QtPipeline::page(type)) return BlueprintV2View::tr("Show data and let users interact with a window.");
+    if (QtPipeline::logic(type)) return BlueprintV2View::tr("Process inputs and pass the results to another node.");
     return BlueprintV2View::tr("Drag to place a node or press Enter to add it.");
 }
 
@@ -120,6 +121,14 @@ QString libraryName(const BlueprintV2CatalogNode &entry)
 {
     if (entry.typeId == "org.blueprint.qt/logic-module") return BlueprintV2View::tr("Logic module");
     if (entry.typeId == "org.blueprint.qt/ui-page") return BlueprintV2View::tr("User interface page");
+    // Only known concrete contract IDs get a localized role.
+    const auto role = QtPipeline::role(entry.typeId);
+    if (role != QtPipeline::Role::Unknown) {
+        const auto payload = entry.displayName.section(' ', 0, 0);
+        if (role == QtPipeline::Role::Source) return BlueprintV2View::tr("%1 input").arg(payload);
+        if (role == QtPipeline::Role::Transform) return BlueprintV2View::tr("%1 processor").arg(payload);
+        return BlueprintV2View::tr("%1 page").arg(payload);
+    }
     const auto name = nodeRoleName(entry.typeId);
     return name.isEmpty() ? entry.displayName : name;
 }
@@ -154,6 +163,41 @@ QString portCaption(const QString &kind, bool output, const QString &name)
         ? (output ? BlueprintV2View::tr("Execute out") : BlueprintV2View::tr("Execute in"))
         : (output ? BlueprintV2View::tr("Data out") : BlueprintV2View::tr("Data in"));
     return name.isEmpty() ? label : label + QStringLiteral(" · ") + name.simplified();
+}
+
+// Suggestions and their detached previews use the same initial layout.
+// Read execution order from the checked control path, not from array order.
+// Manual positions are resolved later and take precedence over every default.
+QVector<int> workflowOrder(const QJsonArray &nodes, const QJsonArray &edges)
+{
+    if (nodes.size() <= 4 || nodes.size() > 32) return {};
+    bool hasStage = false;
+    QHash<QString, int> byId;
+    QString first;
+    for (int i = 0; i < nodes.size(); ++i) {
+        const auto node = nodes.at(i).toObject();
+        const auto id = node["nodeId"].toString();
+        if (id.isEmpty() || byId.contains(id)) return {};
+        byId.insert(id, i);
+        const auto type = node["typeId"].toString();
+        if (type == "org.blueprint.qt/start") first = id;
+        if (QtPipeline::role(type) == QtPipeline::Role::Transform) hasStage = true;
+    }
+    if (!hasStage || first.isEmpty()) return {};
+    QHash<QString, QString> next;
+    for (const auto &value : edges) {
+        const auto edge = value.toObject();
+        if (edge["kind"] != "control") continue;
+        const auto from = edge["source"].toObject()["nodeId"].toString();
+        if (next.contains(from)) return {};
+        next.insert(from, edge["target"].toObject()["nodeId"].toString());
+    }
+    QVector<int> order;
+    for (QString id = first; !id.isEmpty(); id = next.value(id)) {
+        if (!byId.contains(id)) return {};
+        order.append(byId.take(id));
+    }
+    return byId.isEmpty() ? order : QVector<int>{};
 }
 
 constexpr qreal PortRadius = 5.0;
@@ -765,7 +809,7 @@ public:
             } else if (context.controlAncestors.contains(m_nodeId)) {
                 m_dragWarnings[i] = BlueprintV2View::tr("This may create a control flow cycle.");
             } else if (context.qtWidgets && input.kind == QStringLiteral("control")
-                       && source.m_typeId == QStringLiteral("org.blueprint.qt/ui-page")
+                       && QtPipeline::page(source.m_typeId)
                        && m_typeId != QStringLiteral("org.blueprint.qt/end")) {
                 m_dragWarnings[i] = BlueprintV2View::tr("Try connecting the Qt UI Page directly to End.");
             } else if (context.qtWidgets && input.kind == QStringLiteral("data") && input.name != output.name) {
@@ -1111,7 +1155,7 @@ private:
         if (!m_known) return c.textMuted;
         if (m_typeId == "org.blueprint.qt/start") return c.portCompatible;
         if (m_typeId == "org.blueprint.qt/end") return c.textMuted;
-        if (m_typeId == "org.blueprint.qt/logic-module") return c.portOutput;
+        if (QtPipeline::logic(m_typeId)) return c.portOutput;
         return c.portInput;
     }
 
@@ -3950,8 +3994,11 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
     QVector<QSizeF> cardSizes(nodes.size());
     qreal rowY = 0.0;
     qreal rowHeight = 0.0;
-    for (int i = 0; i < nodes.size(); ++i) {
-        if (i > 0 && i % 2 == 0) {
+    const auto ordered = workflowOrder(nodes, m_reply["document"].toObject()["edges"].toArray());
+    const int columns = ordered.isEmpty() ? 2 : int(std::ceil(std::sqrt(double(ordered.size()))));
+    for (int position = 0; position < nodes.size(); ++position) {
+        const int i = ordered.isEmpty() ? position : ordered.at(position);
+        if (position > 0 && position % columns == 0) {
             rowY = snapCoord(rowY + rowHeight + DefaultVerticalGap);
             rowHeight = 0.0;
         }
@@ -3962,7 +4009,7 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
             rows.append(port.toObject()["direction"] == "out");
         const qreal cardHeight = portBaseY() + (rows.count() - 0.5) * portRowPitch() + 2;
         cardSizes[i] = QSizeF(NodeWidth, cardHeight);
-        defaultPositions[i] = QPointF((i % 2) * DefaultHorizontalPitch, rowY);
+        defaultPositions[i] = QPointF((position % columns) * DefaultHorizontalPitch, rowY);
         rowHeight = std::max(rowHeight, cardHeight);
     }
 

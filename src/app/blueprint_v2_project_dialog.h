@@ -16,7 +16,9 @@ class BlueprintV2ProjectDialog final : public QDialog {
 public:
     explicit BlueprintV2ProjectDialog(QWidget *parent = nullptr);
 
-    static QString builtInBundlePath();
+    static QString builtInBundlePath(); // Original library, also pinned by the offline example.
+    static QString pipelineBundlePath();
+    static QString builtInBundleFor(const QJsonArray &locks);
     QString directory() const;
     void setDirectory(const QString &directory);
     QString projectId() const;

@@ -1,13 +1,15 @@
 // Suggest only. Neither a model nor the local planner can authorize a write,
 // set canGenerate, or supply its own review summary.
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { handleBlueprintDocumentRequest, type BlueprintWireEdit } from "./blueprint-document-protocol.js";
 import { handleCompileRequest } from "./blueprint-compile.js";
 import { handleReaderRequest } from "./blueprint-reader-protocol.js";
 import { localPlan, type Chart, type PlanMode } from "./qt-suggestions.js";
-import { QT_WIDGETS_TARGET_ID, QT_NODE_TYPE_IDS as Qt, QT_ADAPTER_DIAGNOSTIC_CODES as QtError } from "./qt-target-contract.js";
+import { QT_WIDGETS_TARGET_ID, QT_NODE_TYPE_IDS as Qt, QT_ADAPTER_DIAGNOSTIC_CODES as QtError, resolveQtDataType, resolveQtNodeKind } from "./qt-target-contract.js";
 import { copyTopologyJson } from "./blueprint-topology.js";
 import type { Diagnostic } from "./semantic-validator.js";
+import { pipelineUnavailable, requestedPayload, workflowLimit } from "./qt-workflow.js";
 
 interface Change {
   kind: string; summary: string; reason: string; nodeIds: string[]; edgeIds: string[];
@@ -22,7 +24,7 @@ interface Failure {
 }
 export interface SuggestionReply {
   protocolVersion: 2; operation: "suggest"; requestId: string; canGenerate: false;
-  result: Suggested | Failure;
+  result: Suggested | Failure | { status: "eligible"; canGenerate: false; writeState: "not-written" };
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -97,7 +99,7 @@ function partialLinkConflict(chart: Chart, edits: BlueprintWireEdit[]) {
     const conflict = (code: string) => ({ code, path: `/edges/${edge.id}` });
     if (edge.kind === "control") {
       if (closesCycle(from, to, true)) return conflict(QtError.CONTROL_FLOW_CYCLE);
-      if (types.get(from) === Qt.UiPage && types.get(to) !== Qt.End) return conflict(QtError.UI_PAGE_NOT_TERMINAL);
+      if (resolveQtNodeKind(types.get(from) ?? "") === "UiPage" && types.get(to) !== Qt.End) return conflict(QtError.UI_PAGE_NOT_TERMINAL);
       const otherControl = (candidate: Edge) => candidate !== edge && candidate.kind === "control";
       if (outputs.some(otherControl) || inputs.some(otherControl)) return conflict(QtError.CONTROL_FLOW_NOT_LINEAR);
     }
@@ -201,6 +203,7 @@ export async function handleSuggestionRequest(input: unknown): Promise<Suggestio
       (input.language !== "en" && input.language !== "zh_CN" && input.language !== undefined) ||
       (input.mode !== "draft" && input.mode !== "connect" && input.mode !== "modify") ||
       typeof input.sourceText !== "string" || typeof input.prompt !== "string" ||
+      ("preflight" in input && (input.preflight !== true || "edits" in input)) ||
       !input.prompt.trim() || input.prompt.length > 4096) {
     return fail("PROTOCOL_INVALID", zh ? "请指定操作并输入 1 至 4096 个字符。" : "Choose a mode and enter 1 to 4096 characters.");
   }
@@ -216,12 +219,57 @@ export async function handleSuggestionRequest(input: unknown): Promise<Suggestio
     return fail("DRAFT_NOT_EMPTY", zh ? "草案需要空画布。请新建工程或改用局部修改。" : "A draft requires an empty chart. Create a project or choose a local change.");
   }
   const invalid = () => fail("INVALID_EDIT", zh ? "请检查操作类型、编辑字段和范围。" : "Check edit kinds, fields and scope.");
+  const prompt = input.prompt.trim();
+  // Check declared ports, not just the presence of a type in the registry.
+  // A legacy or independently supplied library may advertise a different set.
+  const requested = mode === "draft" ? requestedPayload(prompt) : undefined;
+  const types = new Set<string>();
+  let hasOutput = false, hasPageInput = false;
+  if (object(registry) && Array.isArray(registry.descriptors)) {
+    for (const descriptor of registry.descriptors) {
+      if (!object(descriptor) || !Array.isArray(descriptor.nodeDefinitions)) continue;
+      for (const node of descriptor.nodeDefinitions) {
+        if (!object(node) || typeof node.typeId !== "string") continue;
+        types.add(node.typeId);
+        if (!requested || !Array.isArray(node.ports)) continue;
+        for (const port of node.ports) {
+          if (!object(port) || port.kind !== "data" || typeof port.typeId !== "string"
+              || resolveQtDataType(port.typeId)?.qtType !== requested.type) continue;
+          const role = resolveQtNodeKind(node.typeId);
+          if (role === "LogicModule" && port.direction === "out") hasOutput = true;
+          if (role === "UiPage" && port.direction === "in") hasPageInput = true;
+        }
+      }
+    }
+  }
+  if (requested && (!hasOutput || !hasPageInput)) {
+    const issue = pipelineUnavailable(zh);
+    return fail(issue.code, issue.message);
+  }
+  const planLocally = () => localPlan(chart, mode, prompt, zh, types);
+  // Check the same hard limits before payment and again on the reply.
+  // Ambiguous requests can still be clarified by the provider.
+  const limit = workflowLimit(prompt, zh, mode === "connect");
+  if (input.preflight === true) {
+    if (limit?.code === "UNSUPPORTED_WORKFLOW") return fail(limit.code, limit.message);
+    return { ...envelope, result: { status: "eligible", canGenerate: false, writeState: "not-written" } };
+  }
   let plan: unknown;
   if ("edits" in input) {
     if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 256) return invalid();
     try { plan = copyTopologyJson(input.edits); } catch { return invalid(); }
+    if (limit?.code === "UNSUPPORTED_WORKFLOW") {
+      // A gated offline draft may still be rewired manually. Compare all
+      // node declarations to the locally computed, page-only responsibilities.
+      // No change to a startup task can pass this exception.
+      const local = planLocally();
+      const fixedEdits = (items: unknown[]) => mode === "draft"
+        ? items.filter(item => !object(item) || item.kind !== "add-edge") : items;
+      if (!Array.isArray(local) || !Array.isArray(plan) ||
+          !isDeepStrictEqual(fixedEdits(plan), copyTopologyJson(fixedEdits(local)))) return fail(limit.code, limit.message);
+    }
   } else {
-    const local = localPlan(chart, mode, input.prompt.trim(), zh);
+    const local = planLocally();
     if (!Array.isArray(local)) return fail(local.code, local.message);
     plan = local;
   }
@@ -242,8 +290,15 @@ export async function handleSuggestionRequest(input: unknown): Promise<Suggestio
     const compiled = handleCompileRequest({
       protocolVersion: 2, operation: "compile", requestId, registry, sourceText: result.sourceText, expectedSha256,
     });
+    if (compiled.result.status === "compiled" && requested) {
+      const page = compiled.result.targetIR.body.executionSteps.find(step => step.kind === "UiPage");
+      if (!page?.inputBindings.some(port => port.qtType === requested.type)) {
+        return fail("UNSUPPORTED_WORKFLOW", zh ? "草案的页面没有收到指定类型 " + requested.type + "，请核对端口。" :
+          "The page does not receive the requested type " + requested.type + ". Check the ports.");
+      }
+    }
     if (compiled.result.status === "failed") {
-      if (mode === "draft") return fail(compiled.result.code,
+      if (mode === "draft" || (!("edits" in input) && mode === "modify" && edits.some(edit => edit.kind === "add-edge"))) return fail(compiled.result.code,
         zh ? "草案不完整。请检查从开始到结束的控制流和数据绑定。" :
           "Incomplete draft. Check the start-to-end control path and data bindings.", compiled.result.diagnostics);
       const diagnostics = compiled.result.diagnostics.filter(d => !incompleteChain.has(d.code));

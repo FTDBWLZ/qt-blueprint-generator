@@ -188,8 +188,26 @@ export function assembleTrustedContext(input: unknown, trustedLocks: unknown): A
 
 /** Adds static ports/properties/dependency closure while preserving the original P0.2 API. */
 export function validateBlueprintWithDescriptors(input: unknown, descriptors: unknown, trustedLocks: unknown): Diagnostic[] {
-  const prepared = prepare(descriptors, trustedLocks);
-  if (!prepared.context) return [...prepared.diagnostics];
+  // Public callers may mutate their descriptors between calls.
+  return validatePrepared(input, prepare(descriptors, trustedLocks));
+}
+
+/**
+ * Compile one private registry generation. The validator is tied to these
+ * declarations, not their names or lock strings. No mutable references escape.
+ * All blueprint, property, port and dependency checks still run on every call.
+ */
+export function compileRegistryValidation(descriptors: unknown, locks: unknown) {
+  const prepared = prepare(structuredClone(descriptors), structuredClone(locks));
+  return {
+    diagnostics: structuredClone([...prepared.diagnostics]),
+    context: structuredClone(prepared.context),
+    validate: (input: unknown) => validatePrepared(input, prepared),
+  };
+}
+
+function validatePrepared(input: unknown, prepared: Prepared): Diagnostic[] {
+  if (!prepared.context) return structuredClone([...prepared.diagnostics]);
   if (!validateBlueprint(input)) return validateBlueprintSemantics(input, prepared.context);
   const doc = input as Readonly<{
     pluginLocks: readonly PluginLock[];

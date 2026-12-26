@@ -409,7 +409,7 @@ Each request carries `protocolVersion: 2`, `requestId`, `operation` and an indep
 | `catalog` | Registry inputs only | Lists available node definitions from the supplied registry. |
 | `create` | Absolute `directory`, `projectId`, `projectName`, `targetId` | Creates a project in an empty directory. |
 | `save-as` | Absolute destination `directory`, `sourceText` | Saves the supplied document to an empty directory and verifies it. |
-| `suggest` | Current `sourceText`, `mode`, `prompt`, optional `language` and `edits` | Returns validated, read-only edit suggestions and affected IDs. |
+| `suggest` | Current `sourceText`, `mode`, `prompt`, optional `language` and either `preflight` or `edits` | Checks eligibility or returns validated, read-only edit suggestions and affected IDs. |
 | `compile` | `sourceText`, `expectedSha256` | Checks the source hash and compiles in memory. It does not write files or start a build. |
 
 Replies echo the protocol version, request ID and operation. The Reader, editor and store report `canGenerate: false`. Document replies include `result` and, when available, `readResult`, `editTargets`, `writable` and `readOnlyReason`. A writable baseline requires a successful store load or a verified write. A successful read alone cannot authorize a save or code generation.
@@ -448,9 +448,11 @@ The version 2 `suggest` operation accepts the **current** source, including any 
 | `connect` | “Connect the count”, “补齐所有连线” or `logic.count-out → page.count-in` | Add or remove edges and rename existing ports. Static port types come from the registry. |
 | `modify` | “Change the step to 2”, “把步长改为 2”, `rename node page to Results`, `添加逻辑节点 sample` or `删除节点 sample` | Add or remove nodes and edges, edit declared scalar node properties and rename ports. A removed node must list all its incident edge IDs. |
 
-The local Qt template uses the registered Start, Logic Module, UI Page and End definitions. It connects their flow ports and passes a `QString` message and an `int` count from the logic module to the page. For other requirements the offline template places the description on the logic node. Increment changes replace one explicit positive whole step in a logic description. Set a starting value with “Counter, initial value 8, step 2”. A change such as “Change the step from 2 to 3” requires the specified old step to match. Negated instructions, countdowns and ambiguous steps require manual clarification.
+With the [typed Qt registry](../../examples/blueprint-v2-editor/pipeline.json), try “Load a list of files, filter by extension, sort by name and display the results”. The local planner groups actions in order. It links the control ports and carries a message plus one typed payload (`int`, `double`, `QStringList`, `QByteArray` or `QVariantMap`) between successive modules. Use the current source for follow-ups such as “Add a validation step” or “Change node input description to load selected files”. A choice between alternatives requires clarification. An explicit port type takes priority over inference and must match the final page binding. A pair of numeric inputs can travel together in one `QVariantMap` record. Two independent numeric output ports, unsupported branches and explicit type conversions between ports are rejected. See the [workflow guide](../../doc/p2f-4.md).
 
-“Connect start and end” limits the proposal to that pair of node IDs. “Connect all compatible ports” orders the roles present on the chart and fills only missing links. A partial chart may still need more links before it compiles. The Qt adapter rejects known conflicts such as a control cycle or a data link whose two endpoints have different names. Renaming both ends of a linked port lists the existing edge in the impact summary.
+Counter drafts still use the original Start, Logic Module, UI Page and End definitions. Existing 0.1 projects keep their locks. Increment changes replace one explicit positive whole step in a logic description. Set a starting value with “Counter, initial value 8, step 2”. A change such as “Change the step from 2 to 3” requires the specified old step to match. Negated instructions, countdowns and ambiguous steps require manual clarification.
+
+“Connect start and end” limits the proposal to that pair of node IDs. “Connect all compatible ports” fills only missing links. With multiple processors, the surviving control and data edges must identify a unique path. A partial chart may still need more links before it compiles. The Qt adapter rejects known conflicts such as a control cycle or a data link whose two endpoints have different names. Renaming both ends of a linked port lists the existing edge in the impact summary.
 
 For example, with the editor's independent trust bundle, request a draft and then preview it without saving.
 
@@ -470,6 +472,10 @@ if (draft.result.status === "suggested") {
   // Show the preview and ask before applying it to the editor's draft history.
 }
 ```
+
+Before displaying a paid request, the editor sends the same suggestion input to the local Reader with `preflight: true` and no `edits`. For a supported request the envelope contains `result: { status: "eligible", canGenerate: false, writeState: "not-written" }` and no edits. The check rejects unsupported graph structures, incompatible port families and changes requiring a confirmation order the model cannot guarantee. An ambiguous prompt may still be sent for clarification with explicit consent. Only a separate confirmation sends a request to the provider.
+
+For an offline draft, actions that depend on a preview or approval belong to the terminal page. Startup prepares the data. The user may still revalidate changes to the connections if the node declarations match the local draft, so a deferred task cannot move into startup. Follow-up edits may add a confirmation instruction to the page description alone.
 
 For a hand-corrected or model-provided batch, pass `edits` to the same `suggest` operation alongside the mode and prompt. The Reader checks the edit scope, runs the preserving editor's preview and requires a semantically valid result. It computes the review text itself. Example wire edits for the counter chart include
 

@@ -2,7 +2,8 @@
 // These are candidate edits only. The document editor reauthorizes every target.
 import type { BlueprintWireEdit } from "./blueprint-document-protocol.js";
 import type { BlueprintNodeData } from "./blueprint-document-reader.js";
-import { QT_NODE_TYPE_IDS as Qt } from "./qt-target-contract.js";
+import { QT_NODE_TYPE_IDS as Qt, resolveQtNodeKind } from "./qt-target-contract.js";
+import { deferredInteraction, workflowDraft, workflowChange, workflowLimit } from "./qt-workflow.js";
 
 export type PlanMode = "draft" | "connect" | "modify";
 type Endpoint = { nodeId: string; portId: string };
@@ -60,39 +61,37 @@ const invalidInitial = (zh: boolean): PlanFailure => ({
   message: zh ? "请明确指定一个整数初始值，例如「初始值 8」。" : "Specify one whole initial value, for example “Start at 8”.",
 });
 
-function draft(unitId: string, prompt: string, zh: boolean): Plan {
+function draft(unitId: string, prompt: string, zh: boolean, types: ReadonlySet<string>): Plan {
   const node = (nodeId: string, typeId: string, name: string, description?: string): Node => ({
     kind: "add-node", nodeId, typeId, unitId, properties: description ? { name, description } : { name },
   });
-  if (decrement.test(prompt)) return positiveCounterOnly(zh);
-  const counter = /计数|計數|步长|\bcounter\b|\bincrement|(?:点击|每次|按下|按钮).*[加+]|\b(?:click|button).*(?:\+|add|increase)/i.test(prompt);
-  let logic = prompt;
-  if (counter) {
-    const starts = Array.from(prompt.matchAll(initialPattern));
-    const initial = starts.length ? Number(starts[0][1]) : 0;
-    if (starts.length > 1 || !Number.isSafeInteger(initial) ||
-        (!starts.length && /初始|起始|初值|从.*开始|\binitial\b|\bstart(?:s|ing)?\s+(?:at|from|with)\b/i.test(prompt))) {
-      return invalidInitial(zh);
-    }
-    const action = prompt.replace(initialPattern, "");
-    const matches = stepMatches(action);
-    const step = matches.length ? stepValue(matches[0][1]) : 1;
-    if (!Number.isSafeInteger(step) || step < 1 || matches.length > 1 ||
-        (!matches.length && /步[长長]|\bstep\b|加\s*[+-]?\d|by\s*[+-]?\d/i.test(action))) return invalidStep(zh);
-    const otherNumbers = (matches.length ? action.replace(matches[0][0], "") : action)
-      .replace(/1\s*次|\b1\s*click\b/gi, "");
-    if (/\d/.test(otherNumbers)) return invalidStep(zh);
-    logic = zh
-      ? "计数从 " + initial + " 开始。每次点击按钮，计数加 " + step + "，输出消息和当前计数。"
-      : "Start the counter at " + initial + ". On each button click, increment by " + step + " and output the message and count.";
+  const counter = /计数器|計數器|步长|\bcounter\b|\bincrement|(?:点击|每次|按下|按钮).*(?:计数|計數|加\s*[\d一二三四五六七八九十两]|\+)|\b(?:click|button).*?(?:\+\d|(?:add|increase)(?: by)? (?:\d|one|two|three))/i.test(prompt);
+  if (decrement.test(prompt) && (counter || /倒计|倒計|递减|\b(?:count[ -]?down|decrement)\b/i.test(prompt)))
+    return positiveCounterOnly(zh);
+  if (!counter) return workflowDraft(unitId, prompt, zh, types);
+  const starts = Array.from(prompt.matchAll(initialPattern));
+  const initial = starts.length ? Number(starts[0][1]) : 0;
+  if (starts.length > 1 || !Number.isSafeInteger(initial) ||
+      (!starts.length && /初始|起始|初值|从.*开始|\binitial\b|\bstart(?:s|ing)?\s+(?:at|from|with)\b/i.test(prompt))) {
+    return invalidInitial(zh);
   }
-  const page = counter
-    ? (zh ? "显示计数按钮和当前计数，点击时使用逻辑模块指定的步长。" : "Show a button and the current count. Use the step specified by the logic module.")
-    : (zh ? "显示逻辑模块输出的消息和数值。" : "Display the message and numeric result provided by the logic module.");
+  const action = prompt.replace(initialPattern, "");
+  const matches = stepMatches(action);
+  const step = matches.length ? stepValue(matches[0][1]) : 1;
+  if (!Number.isSafeInteger(step) || step < 1 || matches.length > 1 ||
+      (!matches.length && /步[长長]|\bstep\b|加\s*[+-]?\d|by\s*[+-]?\d/i.test(action))) return invalidStep(zh);
+  const otherNumbers = (matches.length ? action.replace(matches[0][0], "") : action)
+    .replace(/1\s*次|\b1\s*click\b/gi, "");
+  if (/\d/.test(otherNumbers)) return invalidStep(zh);
+  const logic = zh
+    ? "计数从 " + initial + " 开始。每次点击按钮，计数加 " + step + "，输出消息和当前计数。"
+    : "Start the counter at " + initial + ". On each button click, increment by " + step + " and output the message and count.";
+  const page = zh ? "显示计数按钮和当前计数，点击时使用逻辑模块指定的步长。" :
+    "Show a button and the current count. Use the step specified by the logic module.";
   return [
     node("start", Qt.Start, zh ? "开始" : "Start"),
-    node("logic", Qt.LogicModule, counter ? (zh ? "计数器" : "Counter") : (zh ? "处理数据" : "Process data"), logic),
-    node("page", Qt.UiPage, counter ? (zh ? "计数页面" : "Counter view") : (zh ? "结果" : "Results"), page),
+    node("logic", Qt.LogicModule, zh ? "计数器" : "Counter", logic),
+    node("page", Qt.UiPage, zh ? "计数页面" : "Counter view", page + deferredInteraction(prompt, zh)),
     node("end", Qt.End, zh ? "结束" : "End"),
     link("start-logic", "start", "logic", "flow"),
     link("logic-page", "logic", "page", "flow"),
@@ -111,10 +110,14 @@ function connect(chart: Chart, prompt: string, zh: boolean): Plan {
   const pair = /^([\w-]+)(?:\.([\w-]+))?\s*(?:→|->|到|与|和|\b(?:to|and)\b)\s*([\w-]+)(?:\.([\w-]+))?$/i.exec(query);
   if (pair && (!!pair[2] !== !!pair[4])) return badQuery();
   const flow = /流程|顺序|控制|\bflow\b|\bcontrol\b/i.test(query);
-  const count = /计数|数字|整数|数值|\b(?:count|number|int|integer)\b/i.test(query);
+  const count = /计数|数字|整数|数值|浮点|\b(?:count|number|int|integer|value|double)\b/i.test(query);
   const text = /消息|文字|文本|字符串|\b(?:text|message|q?string)\b/i.test(query);
   const data = /数据|\bdata\b/i.test(query);
-  const all = !(flow || count || text || data);
+  const items = /列表|目录|\b(?:list|items|QStringList)\b/i.test(query);
+  const bytes = /字节|二进制|\b(?:byte|bytes|binary|QByteArray)\b/i.test(query);
+  const record = /记录|字段|键值|\b(?:record|map|QVariantMap)\b/i.test(query);
+  const allData = data && !(count || text || items || bytes || record);
+  const all = !(flow || count || text || data || items || bytes || record);
   // A partial or unrecognized endpoint must never expand into "connect all".
   if (!pair && (/(?:→|->|到|与|和|节点|\b(?:to|and|nodes?)\b)/i.test(query) ||
       (all && !/^(?:(?:补齐|补全|补上|自动)?(?:所有|全部|剩余|缺失|可用|可兼容|兼容的?)*(?:端口|连线|连接)|(?:all |missing |remaining )?(?:compatible )?(?:links|connections|ports)|all)$/i.test(query)))) {
@@ -136,31 +139,55 @@ function connect(chart: Chart, prompt: string, zh: boolean): Plan {
     ids.add(id);
     result.push(link(id, source.id, target.id, port));
   };
+  const addPorts = (from: BlueprintNodeData, to: BlueprintNodeData) => {
+    for (const output of from.ports) {
+      if (output.direction !== "out" || typeof output.id !== "string" || !output.id.endsWith("-out")) continue;
+      const stem = output.id.slice(0, -4);
+      if (pair || all || (output.kind === "control" ? flow :
+          allData || (text && stem === "message") || (count && (stem === "count" || stem === "value")) ||
+          (items && stem === "items") || (bytes && stem === "bytes") || (record && stem === "record")))
+        add(from, to, stem);
+    }
+  };
   if (pair) {
     const from = chart.nodes.find(n => n.id === pair[1]), to = chart.nodes.find(n => n.id === pair[3]);
     if (!from || !to || from === to) return badQuery();
-    for (const port of ["flow", "message", "count"]) add(from, to, port);
+    addPorts(from, to);
   } else {
-    const role = (typeId: string) => chart.nodes.filter(node => node.typeId === typeId);
-    const start = role(Qt.Start), logic = role(Qt.LogicModule), page = role(Qt.UiPage), end = role(Qt.End);
+    const role = (kind: string) => chart.nodes.filter(node => resolveQtNodeKind(node.typeId) === kind);
+    const start = role("Start"), logic = role("LogicModule"), page = role("UiPage"), end = role("End");
     if ([start, logic, page, end].some(nodes => nodes.length > 1)) {
-      return { code: "AMBIGUOUS_PORTS", message: zh
-        ? "有多个同类节点，请指定端口，如 logic.count-out → page.count-in。" :
-          "Several nodes have the same role. Specify ports, e.g. logic.count-out → page.count-in." };
-    }
-    if (all || flow) {
+      // Control and data must share the same immediate predecessor. Either
+      // can establish adjacency; a reordered node array never does.
+      const links = chart.edges.filter(edge => edge.kind === "control" || edge.kind === "data");
+      const incoming = new Set(links.map(edge => edge.target.nodeId));
+      const outgoing = new Map(links.map(edge => [edge.source.nodeId, edge.target.nodeId]));
+      const conflict = links.some(edge => outgoing.get(edge.source.nodeId) !== edge.target.nodeId);
+      const byId = new Map(chart.nodes.map(node => [node.id, node]));
+      const first = chart.nodes.filter(n => !incoming.has(n.id));
+      const visited = new Set<string>();
+      let current: BlueprintNodeData | undefined = first[0];
+      while (current && !visited.has(current.id)) {
+        visited.add(current.id);
+        const next = byId.get(outgoing.get(current.id) ?? "");
+        if (next) addPorts(current, next);
+        current = next;
+      }
+      if (conflict || first.length !== 1 || outgoing.size !== chart.nodes.length - 1 || visited.size !== chart.nodes.length || current)
+        return { code: "AMBIGUOUS_PORTS", message: zh
+          ? "有多个同类节点，请指定端口，如 logic.count-out → page.count-in。" :
+            "Several nodes have the same role. Specify ports, e.g. logic.count-out → page.count-in." };
+    } else {
       const chain = [...start, ...logic, ...page, ...end];
-      for (let i = 1; i < chain.length; ++i) add(chain[i - 1], chain[i], "flow");
+      for (let i = 1; i < chain.length; ++i) addPorts(chain[i - 1], chain[i]);
     }
-    if (all || text || (data && !count)) add(logic[0], page[0], "message");
-    if (all || count || (data && !text)) add(logic[0], page[0], "count");
   }
   if (result.length) return result;
   return { code: "NO_COMPATIBLE_PORTS", message: zh
     ? "没有可补齐的连线。请检查节点、已连接的端口、名称和类型。" : "No missing link matches. Check the nodes, existing links, port names and types." };
 }
 
-function modify(chart: Chart, prompt: string, zh: boolean): Plan {
+function modify(chart: Chart, prompt: string, zh: boolean, types: ReadonlySet<string>): Plan {
   if (negative.test(prompt)) return {
     code: "CHANGE_UNCLEAR", message: zh ? "请直接指定一项要应用的修改，例如「把步长改为 2」。" :
       "Describe a single positive instruction, such as “Change the step to 2”.",
@@ -183,6 +210,8 @@ function modify(chart: Chart, prompt: string, zh: boolean): Plan {
     return [{ kind: "node-property", sourceIndex, property: "name", valueLiteral: JSON.stringify(rename[2]) }];
   }
   if (decrement.test(prompt)) return positiveCounterOnly(zh);
+  const workflow = workflowChange(chart, prompt, zh, types);
+  if (workflow) return workflow;
   const command = prompt.replace(/^(?:请|please\s+)?(?:把|将|(?:set|change|replace|update)\s+)?(?:the\s+)?(?:计数器的?|counter\s+)?\s*/i, "")
     .replace(/[。.!！]$/, "").trim();
   const range = /^(?:步[长長]|step(?: size)?)\s*(?:从|from\s+)?(\d+)\s*(?:改成|改为|变成|换成|到|to|with)\s*(\d+)$/i.exec(command);
@@ -221,15 +250,29 @@ function modify(chart: Chart, prompt: string, zh: boolean): Plan {
     ? "未找到明确的计数步长，请先在逻辑节点的描述中写明步长。" : "No step was found. Specify a step in the logic node description first." };
 }
 
-export function localPlan(chart: Chart, mode: PlanMode, prompt: string, zh: boolean): Plan {
+export function localPlan(chart: Chart, mode: PlanMode, prompt: string, zh: boolean, types: ReadonlySet<string>): Plan {
+  // The original graph fixes the role of a page. A page-only description
+  // change can safely add an interaction without creating a startup task.
+  const limit = workflowLimit(prompt, zh, true);
+  if (limit) return limit;
   switch (mode) {
     case "draft":
       if (negative.test(prompt)) return {
         code: "DRAFT_UNCLEAR", message: zh ? "请直接说明需要的蓝图，例如「按钮计数器，每次加 1」。" :
           "State the chart you want, for example “Button counter, increment by 1”.",
       };
-      return draft(chart.units[0].id, prompt, zh);
+      return draft(chart.units[0].id, prompt, zh, types);
     case "connect": return connect(chart, prompt, zh);
-    case "modify": return modify(chart, prompt, zh);
+    case "modify": {
+      const change = modify(chart, prompt, zh, types);
+      const gate = workflowLimit(prompt, zh);
+      if (!gate) return change;
+      if (Array.isArray(change) && change.length === 1) {
+        const edit = change[0];
+        if (edit.kind === "node-property" && edit.property === "description"
+            && resolveQtNodeKind(chart.nodes[edit.sourceIndex]?.typeId ?? "") === "UiPage") return change;
+      }
+      return gate;
+    }
   }
 }
