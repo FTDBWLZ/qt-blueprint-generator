@@ -351,6 +351,68 @@ private slots:
         QVERIFY(c.errorMessage().contains("invalid", Qt::CaseInsensitive));
         QVERIFY(!c.errorMessage().contains("secret"));
     }
+    void completedContextLeavesAcceptedReviewIntact()
+    {
+        QTemporaryDir dir;
+        ManualClient *client = nullptr;
+        GenerationController c([&](const AiProviderSettings &, QObject *p) { return client = new ManualClient(p); });
+        QVERIFY(c.startRuntime(document(), "logic", dir.path(), {}, {}, {}, "identity"));
+        client->reply();
+        const auto batch = c.candidateBatch();
+        const auto review = ReviewStore::loadLatest(dir.path(), "logic");
+        QVERIFY(batch && review);
+        const auto preview = GenerationService::previewCandidate(dir.path(), batch->generationId, "logic",
+                                                                  batch->result.files.first().relativePath);
+        QVERIFY(preview);
+        QVERIFY(GenerationService::acceptCandidate(dir.path(), *preview, false, {}, nullptr, &*review));
+        const auto before = fileHashes(dir.path());
+
+        QSignalSpy states(&c, &GenerationController::stateChanged);
+        c.invalidateContext(document(), dir.path() + "/.");
+        QCOMPARE(c.state(), GenerationController::State::Success);
+        QVERIFY(c.candidateBatch());
+        QCOMPARE(c.candidateBatch()->generationId, batch->generationId);
+        QVERIFY(states.isEmpty());
+
+        auto changed = document();
+        changed.nodes[1].description += " revised";
+        c.invalidateContext(changed, dir.path());
+        QCOMPARE(c.state(), GenerationController::State::Idle);
+        QVERIFY(!c.candidateBatch());
+        QCOMPARE(states.size(), 1);
+        QCOMPARE(fileHashes(dir.path()), before);
+    }
+    void workspaceChangeDuringSuccessCanStartNextRequest()
+    {
+        using State = GenerationController::State;
+        QTemporaryDir first, second;
+        ManualClient *client = nullptr;
+        GenerationController c([&](const AiProviderSettings &, QObject *p) { return client = new ManualClient(p); });
+        QSignalSpy ready(&c, &GenerationController::candidateReady);
+        bool switched = false;
+        connect(&c, &GenerationController::stateChanged, &c, [&](State state) {
+            if (state == State::Success && !switched) {
+                switched = true;
+                c.invalidateContext(document(), second.path());
+            } else if (state == State::Idle) {
+                QVERIFY(!c.candidateBatch());
+                QVERIFY(c.start(document(), "logic", second.path(), {}));
+            }
+        });
+        QVERIFY(c.startRuntime(document(), "logic", first.path(), {}, {}, {}, "identity"));
+        auto *old = client;
+        old->reply();
+        QCOMPARE(c.state(), State::Generating);
+        QVERIFY(ready.isEmpty());
+        QVERIFY(ReviewStore::loadLatest(first.path(), "logic"));
+        old->reply();
+        QCOMPARE(c.state(), State::Generating);
+        client->reply();
+        QCOMPARE(c.state(), State::Success);
+        QCOMPARE(ready.size(), 1);
+        QVERIFY(c.candidateBatch());
+        QCOMPARE(c.candidateBatch()->workspace, second.path());
+    }
     void cancellationAndStaleDocument()
     {
         ManualClient *client = nullptr;

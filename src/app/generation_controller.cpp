@@ -610,6 +610,12 @@ void GenerationController::resetContext()
 void GenerationController::invalidateContext(const BlueprintDocument &document, const QString &workspace)
 {
     if (document == m_document && normalized(workspace) == m_workspace) return;
+    // A new edit retires a completed result. Only an in-flight request is cancelled.
+    if (m_state == State::Success) {
+        resetContext();
+        return;
+    }
+    // Clear stale candidates before signalling. A handler may immediately start a new request.
     m_batch.reset();
-    if (m_state == State::Generating || m_state == State::Success) finish(State::Cancelled);
+    cancel();
 }

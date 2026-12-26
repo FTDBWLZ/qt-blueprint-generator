@@ -310,6 +310,7 @@ private slots:
         MainWindow window([](const AiProviderSettings &, QObject *parent) {
             return new SynchronousClient(parent);
         });
+        QVERIFY(window.setLanguage("en"));
         QVERIFY(prepare(window, dir.path()));
         auto *generate = window.findChild<QAction *>("generateSelectedNodeAction");
         generate->trigger();
@@ -319,6 +320,19 @@ private slots:
         dialog->findChild<QPushButton *>("acceptCandidateButton")->click();
         QCOMPARE(readFile(dir.path()+"/generated-project/src/modules/compute/implementation/worker.cpp"), QByteArray("// candidate"));
         QVERIFY(readFile(dir.path()+"/generation-manifest.json").contains("accepted"));
+        dialog->close();
+        QTRY_VERIFY(!window.findChild<CandidateReviewDialog *>());
+        const auto accepted = fileHashes(dir.path());
+
+        // Editing a completed blueprint retires the old result, even if the edit is undone.
+        QVERIFY(EditorFixture::removeEdge(window));
+        window.undoV2();
+        QTRY_VERIFY_WITH_TIMEOUT(window.isV2GenerationAvailable(), 30000);
+        QVERIFY(EditorFixture::selectNode(window, 1));
+        QVERIFY(generate->isEnabled());
+        QCOMPARE(window.findChild<QLabel *>("generationStatus")->text(), QStringLiteral("Ready to generate"));
+        QVERIFY(!window.findChild<QLabel *>("buildProjectSummary")->text().contains("Cancelled"));
+        QCOMPARE(fileHashes(dir.path()), accepted);
     }
     void runtimeGenerationRejectsLegacyWorkspaceWithoutWriting()
     {
