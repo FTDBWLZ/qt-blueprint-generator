@@ -90,6 +90,9 @@ public:
 
     // P2D canvas editor state & catalog contract.
     void setEditorCatalog(const QJsonArray &nodes, const QString &unitId);
+    void setEditorCatalog(const QJsonArray &nodes, const QString &unitId, const QJsonObject &registry);
+    // A host may provide an isolated user library. Never read this path from project data.
+    void openTemplateLibrary(const QString &storageDirectory = {}, bool saveSelection = false);
     void setEditorState(bool editable, bool canUndo, bool canRedo, const QString &error = {});
 
 signals:
@@ -161,6 +164,10 @@ private:
     QString m_singleLibraryMatch;
     QTreeWidget *m_libraryTree = nullptr;
     QPushButton *m_addNodeButton = nullptr;
+    QPushButton *m_templateButton = nullptr;
+    QJsonObject m_templateRegistry;
+    QHash<QString, QPointF> m_templateOffsets;
+    quint64 m_templateEpoch = 0;
 
     QGraphicsScene *m_scene = nullptr;
     QGraphicsView *m_view = nullptr;

@@ -80,6 +80,10 @@ qt_add_library(BlueprintEditorCore STATIC
     src/app/blueprint_welcome_panel.cpp
     src/app/blueprint_welcome_panel.h
     src/app/blueprint_v2_canvas_helpers.h
+    src/app/node_template_dialog.cpp
+    src/app/node_template_dialog.h
+    src/app/node_templates.cpp
+    src/app/node_templates.h
     src/app/blueprint_v2_layout.cpp
     src/app/blueprint_v2_layout.h
     src/app/blueprint_v2_edit_dialog.cpp

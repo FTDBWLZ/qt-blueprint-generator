@@ -571,6 +571,21 @@ add_test(NAME blueprint_v2_router COMMAND tst_blueprint_v2_router)
 set_tests_properties(blueprint_v2_router PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+qt_add_executable(tst_node_templates tst_node_templates.cpp)
+target_link_libraries(tst_node_templates PRIVATE BlueprintEditorCore Qt6::Test)
+target_compile_definitions(tst_node_templates PRIVATE
+    V2_EDITOR_TRUST_FILE="${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor/trust.json"
+    V2_GENERATION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures/p2b-qt-generation"
+    V2_READER_ENTRY="${reader_output}/tools/schema-contracts/blueprint-reader-cli.js"
+    V2_NODE_EXECUTABLE="${BLUEPRINT_NODE_EXECUTABLE}")
+if(TARGET blueprint_v2_reader)
+    add_dependencies(tst_node_templates blueprint_v2_reader)
+endif()
+add_test(NAME node_templates COMMAND tst_node_templates -o "${CMAKE_CURRENT_BINARY_DIR}/node_templates-qt.txt,txt")
+set_tests_properties(node_templates PROPERTIES TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_blueprint_v2_layout tst_blueprint_v2_layout.cpp)
 target_link_libraries(tst_blueprint_v2_layout PRIVATE BlueprintEditorCore Qt6::Test)
 add_test(NAME blueprint_v2_layout COMMAND tst_blueprint_v2_layout)

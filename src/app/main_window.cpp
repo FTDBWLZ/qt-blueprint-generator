@@ -1309,7 +1309,7 @@ void MainWindow::finishV2Catalog(const QJsonObject &reply, const QString &error,
             && !currentUnit.unitId.isEmpty() && !currentUnit.targetId.isEmpty()) {
             m_v2CatalogNodes = filterV2CatalogNodesForTarget(
                 result.value(QStringLiteral("nodes")).toArray(), currentUnit.targetId);
-            if (m_v2View) m_v2View->setEditorCatalog(m_v2CatalogNodes, currentUnit.unitId);
+            if (m_v2View) m_v2View->setEditorCatalog(m_v2CatalogNodes, currentUnit.unitId, pending->registry);
             emit v2CatalogFinished(true);
             return;
         }

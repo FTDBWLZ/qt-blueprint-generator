@@ -153,6 +153,95 @@
         <message><source>Reader timed out.</source><translation>读取器超时。</translation></message>
     </context>
     <context>
+        <name>NodeTemplates</name>
+        <message><source>Open a project with one editable unit to use templates.</source><translation>请打开仅含一个可编辑单元的工程，再使用模板。</translation></message>
+        <message><source>The current node library does not provide %1 for this target.</source><translation>当前节点库无法为此目标提供 %1。</translation></message>
+        <message><source>%1 requires definition %2. This project provides %3.</source><translation>%1 需要节点定义版本 %2，当前工程提供的是 %3。</translation></message>
+        <message><source>Missing or untrusted project dependency %1. Check the project's node library.</source><translation>工程缺少可信依赖 %1，请检查工程使用的节点库。</translation></message>
+        <message><source>Unsupported template format or schema version.</source><translation>不支持此模板格式或结构版本。</translation></message>
+        <message><source>Invalid template data. Check its nodes, parameters and internal connections.</source><translation>模板数据无效，请检查节点、参数和内部连线。</translation></message>
+        <message><source>Choose a smaller selection. A template supports %1 node, connection and port edits.</source><translation>请缩小选择范围。模板最多支持 %1 项节点、连线及端口编辑。</translation></message>
+        <message><source>This template exceeds 512 KiB. Choose fewer nodes.</source><translation>模板超过 512 KiB，请减少节点数量。</translation></message>
+        <message><source>Select one or more nodes on the canvas first.</source><translation>请先在画布上选中一个或多个节点。</translation></message>
+        <message><source>Only known nodes with unique IDs can be saved.</source><translation>只能保存定义已知且 ID 唯一的节点。</translation></message>
+        <message><source>Driver bindings cannot be included in a node template.</source><translation>节点模板不支持驱动绑定。</translation></message>
+        <message><source>Template properties must be text, numbers, switches or null. Check %1.</source><translation>模板属性仅支持文本、数字、开关或空值，请检查 %1。</translation></message>
+        <message><source>Node %1 contains data that cannot be reproduced by the current library.</source><translation>节点 %1 含有当前节点库无法还原的数据。</translation></message>
+        <message><source>Port %1 does not match its trusted definition.</source><translation>端口 %1 与可信定义不匹配。</translation></message>
+        <message><source>Channels and extended connections cannot be saved in this template.</source><translation>此模板无法保存通道和带扩展数据的连线。</translation></message>
+        <message><source>New template</source><translation>新模板</translation></message>
+        <message><source>%1 and %2 more</source><translation>%1 及其他 %2 个节点</translation></message>
+        <message><source>My nodes</source><translation>我的节点</translation></message>
+        <message><source>This template requires target %1.</source><translation>此模板需要目标 %1。</translation></message>
+        <message><source>Incompatible library. This template requires %1 %2 with the original package digest.</source><translation>节点库不兼容。此模板需要 %1 %2，且包摘要必须与原始版本相同。</translation></message>
+        <message><source>The template does not declare all required dependencies.</source><translation>模板未声明全部必要依赖。</translation></message>
+        <message><source>Parameter %1 is not declared by %2.</source><translation>%2 未声明参数 %1。</translation></message>
+    </context>
+    <context>
+        <name>NodeTemplateLibrary</name>
+        <message><source>Cannot read the local template library. Check file size, permissions and links.</source><translation>无法读取本地模板库，请检查文件大小、权限和链接。</translation></message>
+        <message><source>Invalid local library. Its contents have been left unchanged.</source><translation>本地模板库无效，内容保持原样。</translation></message>
+        <message><source>Cannot open the local template directory.</source><translation>无法打开本地模板目录。</translation></message>
+        <message><source>The library is full (128 templates or 8 MiB). Export and remove unused versions.</source><translation>模板库已满，限 128 份或 8 MiB。请导出并移除不用的版本。</translation></message>
+        <message><source>Another editor is using the template library. Try again.</source><translation>另一个编辑器正在使用模板库，请稍后重试。</translation></message>
+        <message><source>The library changed on disk. Reopen it before saving.</source><translation>磁盘上的模板库已更改，请重新打开后再保存。</translation></message>
+        <message><source>Could not save the library. Reopen it and check the current contents.</source><translation>保存模板库失败，请重新打开并核对当前内容。</translation></message>
+        <message><source>That category, name and version already exist. Use a new version.</source><translation>此分类下已存在同名同版本的模板，请使用新版本号。</translation></message>
+        <message><source>Choose a template version.</source><translation>请选择一个模板版本。</translation></message>
+        <message><source>Choose a regular template file of 512 KiB or less, without links.</source><translation>请选择不超过 512 KiB 且不经过链接的普通模板文件。</translation></message>
+        <message><source>Choose a new .bpt.json file. Existing files will not be overwritten.</source><translation>请选择新的 .bpt.json 文件。已有文件不会被覆盖。</translation></message>
+        <message><source>Could not export the template. Check the destination folder.</source><translation>导出模板失败，请检查目标文件夹。</translation></message>
+    </context>
+    <context>
+        <name>NodeTemplateDialog</name>
+        <message><source>%1 nodes · %2 internal connections</source><translation>%1 个节点 · %2 条内部连线</translation></message>
+        <message><source>Requires %1</source><translation>所需依赖有 %1</translation></message>
+        <message><source>Reconnect these ports manually after insertion: %1</source><translation>插入后需手动重连以下端口：%1</translation></message>
+        <message><source>Expose parameter</source><translation>开放参数</translation></message>
+        <message><source>Parameter</source><translation>参数</translation></message>
+        <message><source>Default value</source><translation>默认值</translation></message>
+        <message><source>Value for this copy</source><translation>本次插入的值</translation></message>
+        <message><source>Name</source><translation>名称</translation></message>
+        <message><source>Description</source><translation>描述</translation></message>
+        <message><source>Off</source><translation>关</translation></message>
+        <message><source>On</source><translation>开</translation></message>
+        <message><source>Enter a number for %1.</source><translation>请为 %1 输入数值。</translation></message>
+        <message><source>Template library</source><translation>模板库</translation></message>
+        <message><source>Save selection…</source><translation>保存所选节点…</translation></message>
+        <message><source>Keep a node or group here for reuse across projects.</source><translation>将节点或子图保存在这里，方便跨工程复用。</translation></message>
+        <message><source>Search name, category or content</source><translation>搜索名称、分类或内容</translation></message>
+        <message><source>Import…</source><translation>导入…</translation></message>
+        <message><source>Export…</source><translation>导出…</translation></message>
+        <message><source>Remove…</source><translation>移除…</translation></message>
+        <message><source>Save as new version…</source><translation>另存为新版本…</translation></message>
+        <message><source>Insert copy</source><translation>插入副本</translation></message>
+        <message><source>Close</source><translation>关闭</translation></message>
+        <message><source>Save selected nodes and their internal connections</source><translation>保存所选节点及内部连线</translation></message>
+        <message><source>No matching templates</source><translation>没有匹配的模板</translation></message>
+        <message><source>Select nodes on the canvas and save the selection, or import a template file.</source><translation>在画布上选中节点并保存为模板，或导入模板文件。</translation></message>
+        <message><source>Try another search or clear the filter.</source><translation>请换个关键词或清空搜索框。</translation></message>
+        <message><source>Save as new version</source><translation>另存为新版本</translation></message>
+        <message><source>Save selection as template</source><translation>将所选节点保存为模板</translation></message>
+        <message><source>Current version: %1</source><translation>当前版本为 %1</translation></message>
+        <message><source>Category</source><translation>分类</translation></message>
+        <message><source>Version</source><translation>版本</translation></message>
+        <message><source>Checked values can be changed for each copy. All values are saved locally and included in exports. Remove any secrets first.</source><translation>勾选的参数可在每次插入时调整。所有值都会保存到本机并随模板导出，请先移除敏感信息。</translation></message>
+        <message><source>Save template</source><translation>保存模板</translation></message>
+        <message><source>Cancel</source><translation>取消</translation></message>
+        <message><source>Enter a name, category and version. Limit the description to 1,000 characters.</source><translation>请输入名称、分类和版本。描述不得超过 1,000 个字符。</translation></message>
+        <message><source>Saved in your local library. The blueprint is unchanged.</source><translation>已保存到本地模板库，蓝图保持原样。</translation></message>
+        <message><source>Import template</source><translation>导入模板</translation></message>
+        <message><source>Node templates (*.bpt.json)</source><translation>节点模板 (*.bpt.json)</translation></message>
+        <message><source>Add %1 to the local library?</source><translation>将 %1 添加到本地模板库吗？</translation></message>
+        <message><source>Review the details before inserting. Importing does not modify your project.</source><translation>请在插入前核对详情。导入不会修改当前工程。</translation></message>
+        <message><source>Import</source><translation>导入</translation></message>
+        <message><source>Export stored version with all defaults</source><translation>导出已保存的版本和全部默认值</translation></message>
+        <message><source>Exported %1</source><translation>已导出到 %1</translation></message>
+        <message><source>Remove template version</source><translation>移除模板版本</translation></message>
+        <message><source>Remove %1 from the local library? Existing copies will stay in their blueprints.</source><translation>从本地模板库移除 %1 吗？蓝图中已有的副本将保留。</translation></message>
+        <message><source>Remove</source><translation>移除</translation></message>
+    </context>
+    <context>
         <name>BlueprintV2View</name>
         <message><source>Double-click a node to edit it. Drag from a right output to a left input.</source><translation>双击节点可编辑属性。从右侧输出端口拖到左侧输入端口即可连线。</translation></message>
         <message><source>Select a node or connection to inspect it.</source><translation>选择节点或连线以查看详情。</translation></message>
@@ -217,6 +306,13 @@ Drag a node from the library or right-click the canvas.</source><translation>添
         <message><source>Redo</source><translation>重做</translation></message>
         <message><source>Edit properties…</source><translation>编辑属性…</translation></message>
         <message><source>Node Library</source><translation>节点库</translation></message>
+        <message><source>The blueprint or its node library changed. Reopen the template before inserting.</source><translation>蓝图或节点库已更改，请重新打开模板后再插入。</translation></message>
+        <message><source>Template library…</source><translation>模板库…</translation></message>
+        <message><source>Templates…</source><translation>模板库…</translation></message>
+        <message><source>Save a selection, find or insert a template.</source><translation>保存所选节点，查找或插入模板。</translation></message>
+        <message><source>Wait for a trusted node library and an editable single-unit project.</source><translation>请先打开可编辑的单单元工程，等可信节点库载入后再试。</translation></message>
+        <message><source>Save selection as template…</source><translation>将所选节点保存为模板…</translation></message>
+        <message><source>Add</source><translation>添加到画布</translation></message>
         <message><source>Add to Canvas</source><translation>添加到画布</translation></message>
         <message><source>Wait for the current operation to finish.</source><translation>请等待当前操作完成。</translation></message>
         <message><source>This blueprint does not allow adding nodes.</source><translation>当前蓝图不允许添加节点。</translation></message>

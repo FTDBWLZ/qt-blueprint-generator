@@ -2,6 +2,7 @@
 #include "app/blueprint_v2_router.h"
 #include "ui/theme.h"
 
+#include "app/node_template_dialog.h"
 #include <QTimer>
 
 #include <QAction>
@@ -2208,7 +2209,7 @@ BlueprintV2View::BlueprintV2View(QWidget *parent)
     m_libraryGuide->setTextFormat(Qt::PlainText);
     m_libraryGuide->setWordWrap(true);
     libraryLayout->addWidget(m_libraryGuide);
-    m_addNodeButton = new QPushButton(tr("Add to Canvas"), m_nodeLibraryPanel);
+    m_addNodeButton = new QPushButton(tr("Add"), m_nodeLibraryPanel);
     m_addNodeButton->setObjectName(QStringLiteral("v2AddNodeButton"));
     connect(m_addNodeButton, &QPushButton::clicked, this, [this] {
         const QString typeId = selectedLibraryTypeId();
@@ -2216,7 +2217,15 @@ BlueprintV2View::BlueprintV2View(QWidget *parent)
             requestCreateNode(typeId);
         }
     });
-    libraryLayout->addWidget(m_addNodeButton);
+    // Keep the existing library height when the build dock is expanded.
+    auto *libraryActions = new QHBoxLayout;
+    libraryActions->setSpacing(EditorTheme::SpaceSmall);
+    libraryActions->addWidget(m_addNodeButton, 1);
+    m_templateButton = new QPushButton(tr("Templates…"), m_nodeLibraryPanel);
+    m_templateButton->setObjectName("v2TemplateButton");
+    connect(m_templateButton, &QPushButton::clicked, this, [this] { openTemplateLibrary(); });
+    libraryActions->addWidget(m_templateButton);
+    libraryLayout->addLayout(libraryActions);
     m_nodeLibraryPanel->hide();
 
     // Center pane: Interactive Blueprint v2 Canvas.
@@ -2413,6 +2422,8 @@ void BlueprintV2View::openDocument(const QJsonObject &reply, const BlueprintV2La
     m_pendingNodeIds.clear();
     m_pendingEdgeIds.clear();
     m_pendingSelectNodeId.clear();
+    m_templateOffsets.clear();
+    ++m_templateEpoch;
     m_layoutDirty = false;
     m_needsInitialFit = false;
     m_pendingViewportRestore = false;
@@ -2433,6 +2444,7 @@ void BlueprintV2View::setReply(const QJsonObject &reply)
     }
     m_failureDetail.clear();
     m_reply = reply;
+    ++m_templateEpoch;
     const QSet<QString> landedNodeIds = BlueprintV2CanvasHelpers::collectExistingNodeIds(m_reply);
     for (const QString &id : landedNodeIds) {
         m_pendingNodeIds.remove(id);
@@ -2479,6 +2491,9 @@ void BlueprintV2View::clearDocument()
     m_pendingNodeIds.clear();
     m_pendingEdgeIds.clear();
     m_pendingSelectNodeId.clear();
+    m_templateOffsets.clear();
+    m_templateRegistry = {};
+    ++m_templateEpoch;
     m_catalogNodes.clear();
     m_catalogUnitId.clear();
     m_hasEditorState = false;
@@ -2717,6 +2732,13 @@ void BlueprintV2View::setLayoutStatus(const QString &text)
 
 void BlueprintV2View::setEditorCatalog(const QJsonArray &nodes, const QString &unitId)
 {
+    setEditorCatalog(nodes, unitId, {});
+}
+
+void BlueprintV2View::setEditorCatalog(const QJsonArray &nodes, const QString &unitId, const QJsonObject &registry)
+{
+    m_templateRegistry = registry;
+    ++m_templateEpoch;
     m_catalogNodes = BlueprintV2CanvasHelpers::parseCatalogNodes(nodes, tr("General"));
     m_catalogUnitId = unitId.trimmed();
     rebuildNodeLibraryCategories();
@@ -2740,6 +2762,7 @@ void BlueprintV2View::setEditorState(bool editable, bool canUndo, bool canRedo, 
         m_pendingNodePositions.clear();
         m_pendingNodeIds.clear();
         m_pendingEdgeIds.clear();
+        m_templateOffsets.clear();
         m_pendingSelectNodeId.clear();
     }
 
@@ -2849,7 +2872,9 @@ void BlueprintV2View::retranslateUi()
     m_libraryTitle->setText(tr("Node Library"));
     m_librarySearchEdit->setPlaceholderText(tr("Search nodes…"));
     m_librarySearchEdit->setToolTip(tr("Press Enter to add a node when only one match remains."));
-    m_addNodeButton->setText(tr("Add to Canvas"));
+    m_addNodeButton->setText(tr("Add"));
+    m_addNodeButton->setAccessibleName(tr("Add to Canvas"));
+    m_templateButton->setText(tr("Templates…"));
     m_developerInfo->setText(tr("Developer information"));
     m_propertiesTitle->setText(tr("Properties"));
     if (m_libraryCategoryCombo && m_libraryCategoryCombo->count() > 0) {
@@ -2964,6 +2989,12 @@ void BlueprintV2View::updateNodeLibraryVisibilityAndState()
     const bool hasUnit = !BlueprintV2CanvasHelpers::resolveSingleUnitId(m_reply, m_catalogUnitId).isEmpty();
     if (m_libraryTree) {
         m_libraryTree->setDragEnabled(editable && hasUnit);
+    }
+    if (m_templateButton) {
+        const bool ready = editable && hasUnit && !m_catalogNodes.isEmpty() && !m_templateRegistry.isEmpty();
+        m_templateButton->setEnabled(ready);
+        m_templateButton->setToolTip(ready ? tr("Save a selection, find or insert a template.")
+                                           : tr("Wait for a trusted node library and an editable single-unit project."));
     }
     if (m_addNodeButton) {
         m_addNodeButton->setEnabled(editable && hasUnit && !typeId.isEmpty());
@@ -3266,6 +3297,8 @@ void BlueprintV2View::requestCreateNode(const QString &typeId, std::optional<QPo
     }
     QSet<QString> existingIds = BlueprintV2CanvasHelpers::collectExistingNodeIds(m_reply);
     existingIds.unite(m_pendingNodeIds);
+    // Undo can still restore a removed template copy and its per-ID positions.
+    existingIds.unite(QSet<QString>(m_sessionPositionsById.keyBegin(), m_sessionPositionsById.keyEnd()));
     const QString nodeId = BlueprintV2CanvasHelpers::generateNextNodeId(typeId, existingIds);
     if (scenePos) {
         if (!isFinitePoint(*scenePos)) scenePos = QPointF();
@@ -3279,6 +3312,39 @@ void BlueprintV2View::requestCreateNode(const QString &typeId, std::optional<QPo
         BlueprintV2CanvasHelpers::makeAddNodeEdit(nodeId, typeId.trimmed(), unitId),
     };
     emit topologyRequested(edits);
+}
+
+void BlueprintV2View::openTemplateLibrary(const QString &storageDirectory, bool saveSelection)
+{
+    if (!isTopologyEditable() || !m_templateButton->isEnabled()
+        || !m_pendingNodeIds.isEmpty() || !m_pendingEdgeIds.isEmpty()) return;
+    const auto epoch = m_templateEpoch;
+    NodeTemplates::Context context{m_reply, m_templateRegistry, {},
+                                   QSet<QString>(m_sessionPositionsById.keyBegin(), m_sessionPositionsById.keyEnd())};
+    for (const auto &item : std::as_const(m_catalogNodes)) context.catalog.insert(item.typeId);
+    NodeTemplateDialog dialog(context, selectedSourceIndices(), exportLayout().positions, this, storageDirectory);
+    if (saveSelection) QTimer::singleShot(0, &dialog, &NodeTemplateDialog::saveSelection);
+    if (dialog.exec() != QDialog::Accepted) return;
+    if (!isTopologyEditable() || epoch != m_templateEpoch
+        || !m_pendingNodeIds.isEmpty() || !m_pendingEdgeIds.isEmpty()) {
+        setOperationStatus(tr("The blueprint or its node library changed. Reopen the template before inserting."));
+        return;
+    }
+    const auto plan = dialog.plan();
+    if (plan.edits.isEmpty()) return;
+    m_templateOffsets = plan.offsets;
+    for (const auto &value : plan.edits) {
+        const auto edit = value.toObject();
+        if (edit["kind"] == "add-node") {
+            const auto id = edit["nodeId"].toString();
+            m_pendingNodeIds.insert(id);
+            m_pendingNodePositions.insert(id, std::nullopt);
+            if (m_pendingSelectNodeId.isEmpty()) m_pendingSelectNodeId = id;
+        } else if (edit["kind"] == "add-edge") {
+            m_pendingEdgeIds.insert(edit["edgeId"].toString());
+        }
+    }
+    emit topologyRequested(plan.edits);
 }
 
 void BlueprintV2View::requestDeleteSelection()
@@ -3741,6 +3807,8 @@ void BlueprintV2View::showCanvasContextMenu(const QPoint &globalPos, const QPoin
     QAction *editPropsAction = nullptr;
     QAction *deleteAction = nullptr;
     QHash<QAction *, QString> addNodeActions;
+    QAction *templates = nullptr;
+    QAction *saveTemplate = nullptr;
 
     if (hitNode) {
         editPropsAction = menu.addAction(tr("Edit properties…"));
@@ -3789,6 +3857,15 @@ void BlueprintV2View::showCanvasContextMenu(const QPoint &globalPos, const QPoin
         }
     }
 
+    if (editable && m_templateButton->isEnabled()) {
+        if (!selectedSourceIndices().isEmpty()) {
+            saveTemplate = menu.addAction(tr("Save selection as template…"));
+            saveTemplate->setObjectName("v2SaveTemplateAction");
+        }
+        templates = menu.addAction(tr("Template library…"));
+        templates->setObjectName("v2OpenTemplatesAction");
+        menu.addSeparator();
+    }
     QAction *undoAction = menu.addAction(tr("Undo"));
     undoAction->setObjectName(QStringLiteral("v2UndoAction"));
     undoAction->setEnabled(m_hasDocument && !m_busy && m_canUndo);
@@ -3828,6 +3905,8 @@ void BlueprintV2View::showCanvasContextMenu(const QPoint &globalPos, const QPoin
         }
     } else if (chosen == deleteAction) {
         requestDeleteSelection();
+    } else if (chosen == templates || chosen == saveTemplate) {
+        openTemplateLibrary({}, chosen == saveTemplate);
     } else if (addNodeActions.contains(chosen)) {
         requestCreateNode(addNodeActions.value(chosen), scenePos);
     } else if (chosen == undoAction) {
@@ -4069,7 +4148,7 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
             occupiedBounds.append(item->boundingRect().translated(resolvedPositions[i]));
 
         if (pendingSelectionMatched) {
-            if (!duplicateId && nodeId == m_pendingSelectNodeId) {
+            if (!duplicateId && (nodeId == m_pendingSelectNodeId || m_templateOffsets.contains(nodeId))) {
                 item->setSelected(true);
             }
         } else if (!duplicateId && !nodeId.isEmpty()) {
@@ -4085,12 +4164,24 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
     // Place library additions using the final card bounds, including port hit areas.
     // Keep explicit drops, restored positions and older cards exactly in place.
     const auto viewport = m_view->mapToScene(m_view->viewport()->rect().adjusted(4, 4, -4, -4)).boundingRect();
+    // Place a template as one rectangle so its internal spacing survives.
+    // Reuse the measured card bounds and the existing collision-aware search.
+    QRectF templateBounds;
+    if (pendingSelectionMatched && !m_templateOffsets.isEmpty()) {
+        for (const auto *item : std::as_const(items))
+            if (m_templateOffsets.contains(item->nodeId()))
+                templateBounds |= item->boundingRect().translated(m_templateOffsets.value(item->nodeId()));
+    }
+    const auto origin = templateBounds.isEmpty() ? QPointF()
+        : libraryNodePosition(templateBounds, viewport, occupiedBounds, m_gridSnapEnabled);
     QRectF reveal;
     for (auto *item : std::as_const(items)) {
         const int i = item->sourceIndex();
         QPointF position = resolvedPositions[i];
         if (libraryNodes.contains(i)) {
-            position = libraryNodePosition(item->boundingRect(), viewport, occupiedBounds, m_gridSnapEnabled);
+            const auto groupPosition = origin + m_templateOffsets.value(item->nodeId());
+            position = m_templateOffsets.contains(item->nodeId()) && isFinitePoint(groupPosition)
+                ? groupPosition : libraryNodePosition(item->boundingRect(), viewport, occupiedBounds, m_gridSnapEnabled);
             occupiedBounds.append(item->boundingRect().translated(position));
             if (item->nodeId() == m_pendingSelectNodeId) reveal = occupiedBounds.constLast();
         }
@@ -4101,6 +4192,7 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
     }
 
     if (pendingSelectionMatched) {
+        m_templateOffsets.clear();
         m_pendingSelectNodeId.clear();
     }
 
