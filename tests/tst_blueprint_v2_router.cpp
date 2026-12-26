@@ -2,6 +2,8 @@
 
 #include <QtTest/QtTest>
 
+#include <algorithm>
+
 using namespace BlueprintV2Router;
 
 namespace {
@@ -73,6 +75,39 @@ private slots:
         auto r = makeRequest(card, card.translated(offset));
         r.obstacles = obstacles;
         checkRoute(r);
+    }
+
+    void indexedRoutingMatchesFullRouting()
+    {
+        // Same coordinates as another card do not confer endpoint privileges.
+        QVector<QRectF> cards{{10.25, -20.75, 200, 100}, {460.25, 270, 200, 100},
+                              {210.25, 300, 190, 80}, {300, 100, 70, 15},
+                              {620, 100, 90, 70}, {460.25, 270, 200, 100}};
+        for (int i = 0; i < 75; ++i)
+            cards.append({double(i % 15 * 330), double(i / 15 * 220 + 450), 200, 100});
+        const CardIndex index(cards);
+        const auto compare = [&](int from, int to, int rank) {
+            auto request = makeRequest(cards.at(from), cards.at(to));
+            request.output.index = rank;
+            request.output.count = 3;
+            const auto a = request.output.anchor, b = request.input.anchor;
+            const qreal mid = (a.x() + b.x()) / 2;
+            request.occupied << QLineF(mid, a.y(), mid, b.y()) << QLineF(a.x(), 240, b.x(), 240);
+            const auto accelerated = index.route(request, from, to);
+            for (int i = 0; i < cards.size(); ++i)
+                if (i != from && i != to) request.obstacles.append(cards.at(i));
+            QCOMPARE(accelerated, route(request));
+        };
+        for (int i = 0; i < cards.size() - 1; ++i) {
+            compare(i, i + 1, i % 3);
+            compare(i + 1, i, 0);
+            if (i + 16 < cards.size()) compare(i, i + 16, 1);
+        }
+        for (int i = 0; i < 600; ++i) {
+            const QRectF area(i * 7.25, i * 11 % 1500 - 40.75, i % 2 ? 1.0 : 120.0, 40);
+            QCOMPARE(index.intersects(area), std::any_of(cards.cbegin(), cards.cend(),
+                [&](const QRectF &card) { return card.intersects(area); }));
+        }
     }
 
     void obstructionMoves()

@@ -32,7 +32,8 @@ public:
         return kind == QLatin1String("add-node")
             || kind == QLatin1String("remove-node")
             || kind == QLatin1String("add-edge")
-            || kind == QLatin1String("remove-edge");
+            || kind == QLatin1String("remove-edge")
+            || kind == QLatin1String("remove-selection");
     }
 
     static qsizetype lastTopologyIndex(const QJsonArray &edits)
@@ -135,6 +136,14 @@ public:
                                   const QJsonObject &baselineTargets)
     {
         QJsonArray result = existing;
+        // The Reader's 256-command limit applies to the entire unsaved draft.
+        // A deletion that fits on its own may consume all remaining slots. Keep
+        // small transactions, mixed edits and ungrouped high-fanout nodes intact.
+        if (delta.size() > 1 && existing.size() + delta.size() >= 256
+            && canGroupRemovals(existing, delta)) {
+            result.append(QJsonObject{{"kind", "remove-selection"}, {"items", delta}});
+            return result;
+        }
         qsizetype lastTopo = lastTopologyIndex(result);
         for (const QJsonValue &val : delta) {
             const QJsonObject edit = val.toObject();
@@ -240,6 +249,31 @@ public:
     }
 
 private:
+    static bool canGroupRemovals(const QJsonArray &existing, const QJsonArray &delta)
+    {
+        // Match the Reader's combined selection budget, counting every item
+        // and every explicitly authorized incident edge.
+        qsizetype remaining = 4096;
+        const auto consume = [&](const QJsonArray &items) {
+            for (const auto &value : items) {
+                const auto item = value.toObject();
+                const auto kind = item.value("kind").toString();
+                if (kind != QLatin1String("remove-edge") && kind != QLatin1String("remove-node"))
+                    return false;
+                remaining -= 1 + item.value("edgeIds").toArray().size();
+                if (remaining < 0) return false;
+            }
+            return true;
+        };
+        if (!consume(delta)) return false;
+        for (const auto &value : existing) {
+            const auto edit = value.toObject();
+            if (edit.value("kind") == QLatin1String("remove-selection")
+                && !consume(edit.value("items").toArray())) return false;
+        }
+        return true;
+    }
+
     struct Entry {
         QJsonObject acceptedReply;
         QJsonArray editsFromBaseline;

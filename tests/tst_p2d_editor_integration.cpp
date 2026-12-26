@@ -1208,6 +1208,105 @@ private slots:
                  edges.size() + 1);
     }
 
+    void largeDeletionKeepsEditsOnEitherSideOfReindexedNodes()
+    {
+        const QJsonObject original{{"kind", "node-property"}, {"sourceIndex", 0},
+                                   {"property", "name"}, {"valueLiteral", "\"First\""}};
+        const QJsonObject targets{{"nodes", QJsonArray{QJsonObject{
+            {"sourceIndex", 0}, {"properties", QJsonArray{original}}}}}};
+        QJsonObject renamed = original;
+        renamed["valueLiteral"] = "\"Before deletion\"";
+        QJsonArray items;
+        for (int i = 0; i < 300; ++i)
+            items.append(QJsonObject{{"kind", "remove-node"}, {"nodeId", QString("n%1").arg(i)},
+                                     {"edgeIds", QJsonArray{}}});
+        const QJsonObject selection{{"kind", "remove-selection"}, {"items", items}};
+        // After deletion source index 0 belongs to a different node. Giving it
+        // the old node's original value must not drop either rename.
+        auto edits = BlueprintV2History::appendEdits({renamed}, {selection}, targets);
+        edits = BlueprintV2History::appendEdits(edits, {original}, targets);
+        QCOMPARE(edits, QJsonArray({renamed, selection, original}));
+    }
+
+    void deletingExactly256ItemsLeavesRoomForOtherEdits()
+    {
+        const QJsonObject rename{{"kind", "project-name"}, {"value", "Renamed"}};
+        QJsonArray items;
+        for (int i = 0; i < 256; ++i)
+            items.append(QJsonObject{{"kind", "remove-edge"}, {"edgeId", QString("e%1").arg(i)}});
+        const QJsonObject selection{{"kind", "remove-selection"}, {"items", items}};
+        const auto before = BlueprintV2History::appendEdits({rename}, items, {});
+        QCOMPARE(before, QJsonArray({rename, selection}));
+        const auto deleted = BlueprintV2History::appendEdits({}, items, {});
+        const auto after = BlueprintV2History::appendEdits(deleted, {rename}, {});
+        QCOMPARE(after, QJsonArray({selection, rename}));
+
+        QJsonArray small{items.first(), items.last()};
+        QCOMPARE(BlueprintV2History::appendEdits({}, small, {}), small);
+        auto mixed = items;
+        mixed.replace(mixed.size() - 1, rename);
+        QCOMPARE(BlueprintV2History::appendEdits({}, mixed, {}), mixed);
+
+        // A high-fanout deletion already fitting the ordinary command limit
+        // must not be forced through the stricter grouped-reference limit.
+        QJsonArray incident;
+        for (int i = 0; i < 4096; ++i) incident.append(QString("fan%1").arg(i));
+        items.replace(items.size() - 1,
+                      QJsonObject{{"kind", "remove-node"}, {"nodeId", "hub"}, {"edgeIds", incident}});
+        QCOMPARE(BlueprintV2History::appendEdits({}, items, {}), items);
+    }
+
+    void largeDeletionPreviewsUndoesAndSavesThroughTheReader()
+    {
+        QTemporaryDir project;
+        QVERIFY(project.isValid());
+        const QString path = project.filePath(QStringLiteral("blueprint.json"));
+        auto doc = QJsonDocument::fromJson(qtProjectJsonWithEditorLocks(true)).object();
+        auto nodes = doc["nodes"].toArray();
+        const auto prototype = nodes.at(1).toObject();
+        while (nodes.size() < 300) {
+            auto extra = prototype;
+            extra["id"] = QStringLiteral("extra-%1").arg(nodes.size());
+            nodes.append(extra);
+        }
+        doc["nodes"] = nodes;
+        const QByteArray original = QJsonDocument(doc).toJson().replace("\n", "\r\n");
+        writeBytes(path, original);
+        MainWindow w;
+        configure(w);
+        QSignalSpy loaded(&w, &MainWindow::v2LoadFinished);
+        w.openV2Project(project.path(), editorTrustPath());
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 1, 25000);
+        QVERIFY(loaded.first().first().toBool());
+        w.v2View()->selectAllNodes();
+        QCOMPARE(w.v2View()->selectedSourceIndices().size(), 300);
+        QSignalSpy previewed(&w, &MainWindow::v2PreviewFinished);
+        {
+            PromptDriver confirm({QMessageBox::AcceptRole});
+            QTest::keyClick(w.v2View()->graphicsView(), Qt::Key_Delete);
+            QCOMPARE(confirm.seen, 1);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(previewed.size(), 1, 25000);
+        QVERIFY(previewed.first().first().toBool());
+        const auto reduced = w.v2AcceptedSourceText().toUtf8();
+        doc["nodes"] = QJsonArray{};
+        doc["edges"] = QJsonArray{};
+        QCOMPARE(QJsonDocument::fromJson(reduced).object(), doc);
+        QCOMPARE(readBytes(path), original);
+        QVERIFY(w.canUndoV2());
+        w.undoV2();
+        QCOMPARE(w.v2AcceptedSourceText().toUtf8(), original);
+        QVERIFY(!w.canUndoV2() && w.canRedoV2());
+        w.redoV2();
+        QCOMPARE(w.v2AcceptedSourceText().toUtf8(), reduced);
+        QSignalSpy saved(&w, &MainWindow::v2SaveFinished);
+        QVERIFY(w.saveProject());
+        QTRY_COMPARE_WITH_TIMEOUT(saved.size(), 1, 25000);
+        QVERIFY(saved.first().first().toBool());
+        QCOMPARE(readBytes(path), reduced);
+        QVERIFY(!w.canUndoV2() && !w.canRedoV2());
+    }
+
     void groupedTransactionUndoRedoAndSaveCheckpoint()
     {
         QTemporaryDir projectDir;

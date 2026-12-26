@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { PluginRegistry } from "./plugin-registry.js";
 import { prepareBlueprintEdits, blueprintEditTargets, type BlueprintEdit } from "./blueprint-document-editor.js";
 import { readBlueprintDocument } from "./blueprint-document-reader.js";
@@ -505,4 +505,69 @@ it("runs span helpers deterministically for append and compact removal", () => {
   expect(applyTextRanges(text, arrayRemovalRanges(index, [0, 1]))).toBe('[\r\n  {"id":"c"}\r\n]');
   expect(applyTextRanges(text, arrayRemovalRanges(index, [1]))).toBe('[\r\n  {"id":"a"},\r\n  {"id":"c"}\r\n]');
   expect(applyTextRanges(text, arrayRemovalRanges(index, [0, 1, 2]))).toBe("[]");
+});
+
+function chainForRemoval(count: number) {
+  const { registry, bundle } = exampleRegistry();
+  const def = registry.getNode("org.blueprint.qt/logic-module", "1.0.0-draft.1")!.declaration;
+  const nodes = Array.from({ length: count }, (_, i) => ({
+    id: "n" + i, unitId: "main", typeId: def.typeId, nodeDefinitionVersion: def.nodeDefinitionVersion,
+    properties: { name: "n" + i, description: "Untouched  空格  " + i }, ports: declaredStaticPorts(def),
+  }));
+  const edges = nodes.slice(1).map((node, i) => ({ id: "e" + i, kind: "control",
+    source: { nodeId: nodes[i].id, portId: "flow-out" },
+    target: { nodeId: node.id, portId: "flow-in" },
+  }));
+  const source = JSON.stringify({ ...emptyDocument(bundle), nodes, edges }, null, 2).replace(/\n/g, "\r\n");
+  return { registry, source };
+}
+
+it("validates a contiguous removal run as a batch with the same bytes as ordered single steps", () => {
+  const { registry, source } = chainForRemoval(12);
+  const removals: BlueprintEdit[] = [
+    { kind: "remove-edge", edgeId: "e2" },
+    { kind: "remove-node", nodeId: "n1", edgeIds: ["e0", "e1"] },
+    { kind: "remove-node", nodeId: "n0", edgeIds: [] },
+    { kind: "remove-node", nodeId: "n4", edgeIds: ["e4", "e3"] },
+    { kind: "remove-node", nodeId: "n3", edgeIds: [] },
+    { kind: "remove-node", nodeId: "n11", edgeIds: ["e10"] },
+  ];
+  const expected = removals.reduce((text, edit) =>
+    prepared(prepareBlueprintEdits(text, [edit], registry)).sourceText, source);
+  const validate = vi.spyOn(registry, "validate");
+  const result = prepared(prepareBlueprintEdits(source, removals, registry));
+  expect(result.sourceText).toBe(expected);
+  expect(validate.mock.calls.length).toBeLessThanOrEqual(2);
+  validate.mockRestore();
+  const renamed = prepared(prepareBlueprintEdits(source, [...removals,
+    { kind: "node-property", sourceIndex: 0, property: "name", value: "New title" },
+    { kind: "remove-node", nodeId: "n10", edgeIds: ["e9"] },
+  ], registry));
+  expect(JSON.parse(renamed.sourceText).nodes[0]).toMatchObject({ id: "n2", properties: { name: "New title" } });
+  failed(prepareBlueprintEdits(source, [...removals, removals[0]], registry), "TARGET_UNAVAILABLE");
+  failed(prepareBlueprintEdits(source, [...removals, removals[1]], registry), "TARGET_UNAVAILABLE");
+  failed(prepareBlueprintEdits(source, [...removals,
+    { kind: "remove-node", nodeId: "n2", edgeIds: ["e2"] },
+  ], registry), "TARGET_UNAVAILABLE");
+});
+
+it("supports one large, bounded selection without relaxing the ordered edit limit", () => {
+  const { registry, source } = chainForRemoval(300);
+  const items = Array.from({ length: 300 }, (_, i) => ({
+    kind: "remove-node" as const, nodeId: "n" + i, edgeIds: i === 299 ? [] : ["e" + i],
+  }));
+  const remove = (items: unknown) => prepareBlueprintEdits(source, [
+    { kind: "remove-selection", items } as BlueprintEdit,
+  ], registry);
+  failed(prepareBlueprintEdits(source, items, registry), "RESOURCE_LIMIT");
+  const cleared = prepared(remove(items));
+  expect(JSON.parse(cleared.sourceText)).toMatchObject({ nodes: [], edges: [] });
+  expect(cleared.sourceText).toContain("\r\n");
+  failed(remove([...items.slice(0, 299), { ...items[299], edgeIds: ["e298"] }]), "TARGET_UNAVAILABLE");
+  failed(remove([...items, { kind: "add-node", nodeId: "a" }]), "INVALID_EDIT");
+  failed(remove([{ kind: "remove-selection", items }]), "INVALID_EDIT");
+  failed(remove([]), "INVALID_EDIT");
+  failed(remove([null]), "INVALID_EDIT");
+  failed(remove(Array(4097).fill(items[0])), "RESOURCE_LIMIT");
+  failed(remove([{ ...items[0], edgeIds: Array(4097).fill("e0") }]), "RESOURCE_LIMIT");
 });

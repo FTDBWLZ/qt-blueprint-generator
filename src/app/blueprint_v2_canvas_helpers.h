@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSet>
@@ -298,98 +299,62 @@ inline BlueprintV2DeletePlan buildDeletePlan(const QJsonObject &readResult,
     std::sort(sortedIndices.begin(), sortedIndices.end());
     sortedIndices.erase(std::unique(sortedIndices.begin(), sortedIndices.end()), sortedIndices.end());
 
-    QSet<QString> deletedNodeSet;
+    QHash<QString, qsizetype> deletionStep;
     for (int sourceIndex : sortedIndices) {
-        if (sourceIndex < 0 || sourceIndex >= viewNodes.size()) {
-            continue;
-        }
+        if (sourceIndex < 0 || sourceIndex >= viewNodes.size()) continue;
         const QString nodeId = viewNodes.at(sourceIndex).toObject().value(QStringLiteral("nodeId")).toString();
-        if (nodeId.isEmpty() || deletedNodeSet.contains(nodeId)) {
-            continue;
-        }
-        deletedNodeSet.insert(nodeId);
+        if (nodeId.isEmpty() || deletionStep.contains(nodeId)) continue;
+        deletionStep.insert(nodeId, plan.deletedNodeIds.size());
         plan.deletedNodeIds.append(nodeId);
     }
 
-    QVector<BlueprintV2IncidentEdgeInfo> remainingEdges;
-    const QJsonArray docEdges = readResult.value(QStringLiteral("document"))
-                                    .toObject()
-                                    .value(QStringLiteral("edges"))
-                                    .toArray();
-    remainingEdges.reserve(docEdges.size());
-    for (const QJsonValue &value : docEdges) {
-        if (!value.isObject()) {
+    // Assign a shared edge to the first endpoint that will be deleted. Visit
+    // the document once, preserving its order both for review and per edit.
+    const auto count = plan.deletedNodeIds.size();
+    QVector<QStringList> byStep(count);
+    QSet<QString> incident;
+    QHash<QString, BlueprintV2IncidentEdgeInfo> standalone;
+    const QSet<QString> selected(selectedEdgeIds.cbegin(), selectedEdgeIds.cend());
+    const auto edges = readResult.value("document").toObject().value("edges").toArray();
+    for (const auto &value : edges) {
+        const auto edge = value.toObject();
+        const auto id = edge.value("id").toString();
+        if (id.isEmpty()) continue;
+        const auto src = edge.value("source").toObject();
+        const auto dst = edge.value("target").toObject();
+        const auto from = src.value("nodeId").toString();
+        const auto to = dst.value("nodeId").toString();
+        const auto step = std::min(deletionStep.value(from, count), deletionStep.value(to, count));
+        if (step < count) {
+            byStep[step].append(id);
+            if (incident.contains(id)) continue;
+            incident.insert(id);
+        } else if (!selected.contains(id) || standalone.contains(id)) {
             continue;
         }
-        const QJsonObject edge = value.toObject();
-        const QString edgeId = edge.value(QStringLiteral("id")).toString();
-        if (edgeId.isEmpty()) {
-            continue;
-        }
-        const QJsonObject src = edge.value(QStringLiteral("source")).toObject();
-        const QJsonObject dst = edge.value(QStringLiteral("target")).toObject();
-        remainingEdges.append(BlueprintV2IncidentEdgeInfo{
-            edgeId,
-            src.value(QStringLiteral("nodeId")).toString(),
-            src.value(QStringLiteral("portId")).toString(),
-            dst.value(QStringLiteral("nodeId")).toString(),
-            dst.value(QStringLiteral("portId")).toString(),
-        });
+        const BlueprintV2IncidentEdgeInfo info{id, from, src.value("portId").toString(),
+                                               to, dst.value("portId").toString()};
+        if (step < count)
+            plan.incidentEdges.append(info);
+        else
+            standalone.insert(id, info);
     }
 
-    // Collect every edge incident to any deleted node (for explicit confirmation UI).
-    QSet<QString> incidentEdgeIdSet;
-    for (const BlueprintV2IncidentEdgeInfo &edge : remainingEdges) {
-        if (deletedNodeSet.contains(edge.sourceNodeId) || deletedNodeSet.contains(edge.targetNodeId)) {
-            if (!incidentEdgeIdSet.contains(edge.edgeId)) {
-                incidentEdgeIdSet.insert(edge.edgeId);
-                plan.incidentEdges.append(edge);
-            }
-        }
+    for (const auto &id : selectedEdgeIds) {
+        if (incident.contains(id) || !standalone.contains(id)) continue;
+        plan.standaloneEdges.append(standalone.take(id));
+        plan.edits.append(makeRemoveEdgeEdit(id));
     }
 
-    // Step 1: emit standalone remove-edge edits for selected edges not already removed with deleted nodes.
-    QSet<QString> removedEdgeIds;
-    for (const QString &edgeId : selectedEdgeIds) {
-        if (edgeId.isEmpty() || removedEdgeIds.contains(edgeId) || incidentEdgeIdSet.contains(edgeId)) {
-            continue;
+    QSet<QString> consumed;
+    for (qsizetype step = 0; step < count; ++step) {
+        QJsonArray ids;
+        for (const auto &id : byStep.at(step)) {
+            if (consumed.contains(id)) continue;
+            ids.append(id);
+            consumed.insert(id);
         }
-        const auto selected = std::find_if(remainingEdges.cbegin(), remainingEdges.cend(),
-                                           [&](const BlueprintV2IncidentEdgeInfo &edge) {
-                                               return edge.edgeId == edgeId;
-                                           });
-        if (selected == remainingEdges.cend()) {
-            continue;
-        }
-        removedEdgeIds.insert(edgeId);
-        plan.standaloneEdges.append(*selected);
-        plan.edits.append(makeRemoveEdgeEdit(edgeId));
-    }
-
-    remainingEdges.erase(std::remove_if(remainingEdges.begin(), remainingEdges.end(),
-                                        [&](const BlueprintV2IncidentEdgeInfo &edge) {
-                                            return removedEdgeIds.contains(edge.edgeId);
-                                        }),
-                         remainingEdges.end());
-
-    // Step 2: emit remove-node edits in order, computing exact remaining incident edge IDs at each step.
-    for (const QString &nodeId : plan.deletedNodeIds) {
-        QJsonArray stepIncidentEdgeIds;
-        QSet<QString> stepEdgeSet;
-        for (const BlueprintV2IncidentEdgeInfo &edge : remainingEdges) {
-            if (edge.sourceNodeId == nodeId || edge.targetNodeId == nodeId) {
-                if (!stepEdgeSet.contains(edge.edgeId)) {
-                    stepEdgeSet.insert(edge.edgeId);
-                    stepIncidentEdgeIds.append(edge.edgeId);
-                }
-            }
-        }
-        plan.edits.append(makeRemoveNodeEdit(nodeId, stepIncidentEdgeIds));
-        remainingEdges.erase(std::remove_if(remainingEdges.begin(), remainingEdges.end(),
-                                            [&](const BlueprintV2IncidentEdgeInfo &edge) {
-                                                return stepEdgeSet.contains(edge.edgeId);
-                                            }),
-                             remainingEdges.end());
+        plan.edits.append(makeRemoveNodeEdit(plan.deletedNodeIds.at(step), ids));
     }
 
     return plan;

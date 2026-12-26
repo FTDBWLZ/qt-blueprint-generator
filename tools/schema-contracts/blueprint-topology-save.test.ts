@@ -41,6 +41,34 @@ const registryFor = (declarations: any) => {
   return registry;
 };
 
+it("rechecks large selections against the on-disk baseline and preserves opaque data", async () => {
+  const declarations = bundle();
+  const seed = prepareBlueprintEdits(emptyDocument(declarations), [
+    { kind: "add-node", nodeId: "seed", typeId: "org.blueprint.qt/logic-module", unitId: "main" },
+  ], registryFor(declarations));
+  if (seed.status !== "prepared") throw new Error(JSON.stringify(seed));
+  const obj = JSON.parse(seed.sourceText), first = obj.nodes[0];
+  obj.nodes = Array.from({ length: 300 }, (_, i) => ({ ...first, id: "n" + i }));
+  const sourceText = JSON.stringify(obj), dir = await directory(sourceText);
+  const items = obj.nodes.map(({ id }: {id: string}) => ({ kind: "remove-node", nodeId: id, edgeIds: [] }));
+  const request = { protocolVersion: 2, requestId: "many", registry: declarations, operation: "save",
+    directory: dir, expectedSha256: hash(sourceText), sourceText, edits: [{ kind: "remove-selection", items }] };
+  const file = path.join(dir, "blueprint.json");
+  await fs.writeFile(file, sourceText + " ");
+  const stale = await handleBlueprintDocumentRequest(request);
+  expect(stale.result).toMatchObject({ status: "failed", writeState: "not-written" });
+  expect(await fs.readFile(file, "utf8")).toBe(sourceText + " ");
+  await fs.writeFile(file, sourceText);
+  const bad = await handleBlueprintDocumentRequest({ ...request, edits: [
+    { kind: "remove-selection", items: [...items, items[0]] },
+  ] });
+  expect(bad.result).toMatchObject({ status: "failed", code: "TARGET_UNAVAILABLE", writeState: "not-written" });
+  expect(await fs.readFile(file, "utf8")).toBe(sourceText);
+  const result = await handleBlueprintDocumentRequest(request);
+  expect(result.result).toMatchObject({ status: "saved", writeState: "verified" });
+  expect(await fs.readFile(file, "utf8")).toBe(emptyDocument(declarations));
+});
+
 it("saves ordered topology edits, reloads them and preserves untouched source bytes", async () => {
   const declarations = bundle(), registry = registryFor(declarations);
   const preservedExtension = '"extensions":\r\n{\r\n    "org.example.keep": {"text":"保留","list":[1,null]}\r\n  }';

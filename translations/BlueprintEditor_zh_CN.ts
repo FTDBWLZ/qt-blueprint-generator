@@ -813,6 +813,11 @@ Read-only snapshot
         <message><source>Export target must be empty. No files were changed. Choose another existing empty folder.</source><translation>所选文件夹不为空，原有文件未改动。请另选一个已存在的空文件夹。</translation></message>
     </context>
     <context>
+        <name>QMessageBox</name>
+        <message><source>Show Details...</source><translation>显示详细信息…</translation></message>
+        <message><source>Hide Details...</source><translation>隐藏详细信息…</translation></message>
+    </context>
+    <context>
         <name>QObject</name>
         <message><source>configure</source><translation>配置</translation></message>
         <message><source>build</source><translation>构建</translation></message>

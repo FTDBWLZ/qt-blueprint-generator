@@ -32,7 +32,9 @@ export type BlueprintTopologyEdit = Readonly<
   { kind: "add-edge"; edgeId: string; from: { readonly nodeId: string; readonly portId: string }; to: { readonly nodeId: string; readonly portId: string } } |
   { kind: "remove-edge"; edgeId: string }
 >;
-export type BlueprintEdit = BlueprintScalarEdit | BlueprintTopologyEdit;
+type Removal = Extract<BlueprintTopologyEdit, { kind: "remove-node" | "remove-edge" }>;
+type SelectedRemovals = Readonly<{ kind: "remove-selection"; items: readonly Removal[] }>;
+export type BlueprintEdit = BlueprintScalarEdit | BlueprintTopologyEdit | SelectedRemovals;
 export type BlueprintEditedDocumentSaveRequest = Readonly<{ directory: string; sourceText: string; expectedSha256: string; edits: readonly BlueprintEdit[] }>;
 type ReadDocument = Extract<BlueprintDocumentReadResult, { status: "read" }>;
 export type BlueprintEditFailureCode = "SOURCE_REJECTED" | "ENCODING_INVALID" | "RESOURCE_LIMIT" | "DUPLICATE_KEY" | "INVALID_EDIT" | "TARGET_UNAVAILABLE" | "OVERLAPPING_EDITS" | "CANDIDATE_REJECTED" | "PROPERTY_CONTRACT" | "REGISTRY_CHANGED";
@@ -457,91 +459,106 @@ function applyAddEdgeStep(state: OrderedState, index: JsonValueSpan, edit: Extra
   return { ok: true, text: nextText, read: after };
 }
 
-function applyRemoveNodeStep(state: OrderedState, index: JsonValueSpan, edit: Extract<BlueprintTopologyEdit, { kind: "remove-node" }>, registry: PluginRegistry): StepResult {
-  if (typeof edit.nodeId !== "string" || !edit.nodeId || !Array.isArray(edit.edgeIds) ||
-    edit.edgeIds.some(edgeId => typeof edgeId !== "string" || !edgeId)) {
-    return { ok: false, failure: failure("INVALID_EDIT", "Removed node requires nodeId and string edgeIds") };
-  }
-  const suppliedIds = edit.edgeIds as readonly string[];
-  if (new Set(suppliedIds).size !== suppliedIds.length) {
-    return { ok: false, failure: failure("INVALID_EDIT", "Incident edge IDs must be duplicate-free") };
-  }
+// Between additions or scalar edits only array members disappear. Removing them
+// cannot change a surviving node's definition, plugin locks, ports or unit.
+// Keep original span indices but authorize each step against the remaining IDs.
+function applyRemovals(state: OrderedState, index: JsonValueSpan, edits: readonly Removal[], registry: PluginRegistry): StepResult {
   const unitFailure = requireSingleUnit(state.read);
   if (unitFailure) return { ok: false, failure: unitFailure };
-  const matchingNodes = state.read.nodes.filter(node => node.nodeId === edit.nodeId);
-  if (matchingNodes.length !== 1) return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Removed node is missing or ambiguous") };
-  const node = matchingNodes[0];
-  if (node.kind !== "known") return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Only a current KnownNode can be removed") };
-  const document = state.read.document;
-  const channelReferences = (document.channels as readonly Record<string, unknown>[]).filter(channel => {
-    const source = channel.source && typeof channel.source === "object" ? channel.source as Record<string, unknown> : undefined;
-    const target = channel.target && typeof channel.target === "object" ? channel.target as Record<string, unknown> : undefined;
-    return source?.nodeId === edit.nodeId || target?.nodeId === edit.nodeId;
-  });
-  if (channelReferences.length) {
-    return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Removed node is referenced by a channel") };
+  const document = documentOf(state.read);
+  const nodes = new Map<string, ReadDocument["nodes"][number] | null>();
+  for (const node of state.read.nodes) nodes.set(node.nodeId, nodes.has(node.nodeId) ? null : node);
+  const byId = new Map<string, Set<number>>();
+  const incident = new Map<unknown, Set<number>>();
+  const add = <T>(map: Map<T, Set<number>>, key: T, i: number) => {
+    const indices = map.get(key);
+    if (indices) indices.add(i);
+    else map.set(key, new Set([i]));
+  };
+  for (const [i, edge] of document.edges.entries()) {
+    add(byId, edge.id, i);
+    add(incident, edge.source.nodeId, i);
+    add(incident, edge.target.nodeId, i);
   }
-  if (documentOf(state.read).driverBindings.some(binding => binding.unitId === node.unitId)) {
-    return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Removed node Unit is referenced by driver bindings") };
-  }
-  const edges = document.edges as readonly Record<string, unknown>[];
-  const incident = edges.map((edge, edgeIndex) => ({ edge, edgeIndex })).filter(({ edge }) => {
-    const source = edge.source && typeof edge.source === "object" ? edge.source as Record<string, unknown> : undefined;
-    const target = edge.target && typeof edge.target === "object" ? edge.target as Record<string, unknown> : undefined;
-    return source?.nodeId === edit.nodeId || target?.nodeId === edit.nodeId;
-  });
-  const incidentIds = incident.map(({ edge }) => edge.id);
-  if (incidentIds.some(edgeId => typeof edgeId !== "string") || new Set(incidentIds).size !== incidentIds.length) {
-    return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Incident edge identities are ambiguous") };
-  }
-  if (suppliedIds.length !== incidentIds.length || suppliedIds.some(edgeId => !incidentIds.includes(edgeId))) {
-    return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Exact current incident edge IDs are required") };
+  const referenced = new Set(document.channels.flatMap(c => [c.source.nodeId, c.target.nodeId]));
+  const removedNodes: number[] = [];
+  const removedEdges: number[] = [];
+  const detach = (i: number) => {
+    const edge = document.edges[i];
+    byId.get(edge.id)!.delete(i);
+    incident.get(edge.source.nodeId)!.delete(i);
+    incident.get(edge.target.nodeId)!.delete(i);
+    removedEdges.push(i);
+  };
+  const unavailable = (message: string): StepResult => ({ ok: false, failure: failure("TARGET_UNAVAILABLE", message) });
+  const invalid = (message: string): StepResult => ({ ok: false, failure: failure("INVALID_EDIT", message) });
+  for (const edit of edits) {
+    if (edit.kind === "remove-edge") {
+      if (typeof edit.edgeId !== "string" || !edit.edgeId) return invalid("Removed edge requires a non-empty edgeId");
+      const found = byId.get(edit.edgeId);
+      if (!found?.size) return unavailable("Removed edge is unavailable");
+      if (found.size !== 1) return unavailable("Removed edge ID is ambiguous");
+      const [i] = found;
+      const edge = document.edges[i];
+      for (const endpoint of [edge.source, edge.target]) {
+        const id = endpoint.nodeId;
+        if (typeof id === "string" && nodes.has(id) && nodes.get(id)?.kind !== "known")
+          return unavailable("Only edges between current KnownNodes can be edited");
+      }
+      detach(i);
+      continue;
+    }
+    if (edit.kind !== "remove-node" || typeof edit.nodeId !== "string" || !edit.nodeId || !Array.isArray(edit.edgeIds) ||
+        edit.edgeIds.some(id => typeof id !== "string" || !id)) return invalid("Removed node requires nodeId and string edgeIds");
+    const supplied = new Set(edit.edgeIds);
+    if (supplied.size !== edit.edgeIds.length) return invalid("Incident edge IDs must be duplicate-free");
+    const node = nodes.get(edit.nodeId);
+    if (!node) return unavailable("Removed node is missing or ambiguous");
+    if (node.kind !== "known") return unavailable("Only a current KnownNode can be removed");
+    if (referenced.has(edit.nodeId)) return unavailable("Removed node is referenced by a channel");
+    if (document.driverBindings.some(binding => binding.unitId === node.unitId))
+      return unavailable("Removed node Unit is referenced by driver bindings");
+    const indices = [...(incident.get(edit.nodeId) ?? [])];
+    const ids = new Set(indices.map(i => document.edges[i].id));
+    if (ids.size !== indices.length) return unavailable("Incident edge identities are ambiguous");
+    if (supplied.size !== ids.size || [...ids].some(id => !supplied.has(id)))
+      return unavailable("Exact current incident edge IDs are required");
+    indices.forEach(detach);
+    removedNodes.push(node.sourceIndex);
+    nodes.delete(edit.nodeId);
   }
   const nodesSpan = at(index, "nodes"), edgesSpan = at(index, "edges");
-  if (!nodesSpan || !edgesSpan) return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Topology collections are unavailable") };
-  let ranges: TextRange[];
+  if (!nodesSpan || !edgesSpan) return unavailable("Topology collections are unavailable");
+  let text: string;
   try {
-    ranges = [
-      ...arrayRemovalRanges(nodesSpan, [node.sourceIndex]),
-      ...arrayRemovalRanges(edgesSpan, incident.map(({ edgeIndex }) => edgeIndex)),
-    ];
+    text = applyTextRanges(state.text, [
+      ...arrayRemovalRanges(nodesSpan, removedNodes),
+      ...arrayRemovalRanges(edgesSpan, removedEdges),
+    ]);
   } catch (error) { return { ok: false, failure: topologyFailure(error) }; }
-  const nextText = applyTextRanges(state.text, ranges);
-  if (nextText.length > JSON_SPAN_LIMITS.sourceLength) return { ok: false, failure: failure("RESOURCE_LIMIT", "Candidate exceeds the length limit") };
-  const after = readBlueprintDocument(nextText, registry);
-  if (after.status !== "read") return { ok: false, failure: failure("CANDIDATE_REJECTED", "Edited document does not satisfy Blueprint v2", after.diagnostics) };
-  return { ok: true, text: nextText, read: after };
+  const read = readBlueprintDocument(text, registry);
+  if (read.status !== "read") return { ok: false, failure: failure("CANDIDATE_REJECTED", "Edited document does not satisfy Blueprint v2", read.diagnostics) };
+  return { ok: true, text, read };
 }
 
-function applyRemoveEdgeStep(state: OrderedState, index: JsonValueSpan, edit: Extract<BlueprintTopologyEdit, { kind: "remove-edge" }>, registry: PluginRegistry): StepResult {
-  if (typeof edit.edgeId !== "string" || !edit.edgeId) {
-    return { ok: false, failure: failure("INVALID_EDIT", "Removed edge requires a non-empty edgeId") };
-  }
-  const unitFailure = requireSingleUnit(state.read);
-  if (unitFailure) return { ok: false, failure: unitFailure };
-  const edges = state.read.document.edges as readonly Record<string, unknown>[];
-  const matching = edges.map((edge, edgeIndex) => ({ edge, edgeIndex })).filter(({ edge }) => edge.id === edit.edgeId);
-  if (matching.length !== 1) {
-    return { ok: false, failure: failure("TARGET_UNAVAILABLE", matching.length === 0 ? "Removed edge is unavailable" : "Removed edge ID is ambiguous") };
-  }
-  for (const endpoint of [matching[0].edge.source, matching[0].edge.target]) {
-    const endpointNodeId = endpoint && typeof endpoint === "object" ? (endpoint as Record<string, unknown>).nodeId : undefined;
-    if (typeof endpointNodeId !== "string") continue;
-    const matchingNodes = state.read.nodes.filter(node => node.nodeId === endpointNodeId);
-    if (matchingNodes.length > 1 || (matchingNodes.length === 1 && matchingNodes[0].kind !== "known")) {
-      return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Only edges between current KnownNodes can be edited") };
+const isRemoval = (edit: BlueprintEdit): edit is Removal => edit?.kind === "remove-edge" || edit?.kind === "remove-node";
+
+// One confirmed canvas selection is one edit. Only explicit leaf removals are
+// allowed, never recursive edit groups. Bound references across all selections.
+function checkSelections(edits: readonly BlueprintEdit[]): void {
+  let remaining = 4096;
+  for (const edit of edits) {
+    if (edit?.kind !== "remove-selection") continue;
+    if (!Array.isArray(edit.items) || !edit.items.length)
+      throw new TopologyValueError("INVALID_EDIT", "A deletion selection cannot be empty");
+    remaining -= edit.items.length;
+    if (remaining < 0) throw new TopologyValueError("RESOURCE_LIMIT", "Too many selected items");
+    for (const item of edit.items) {
+      if (!isRemoval(item)) throw new TopologyValueError("INVALID_EDIT", "Expected explicit node or edge removals");
+      if (item.kind === "remove-node" && Array.isArray(item.edgeIds)) remaining -= item.edgeIds.length;
+      if (remaining < 0) throw new TopologyValueError("RESOURCE_LIMIT", "Too many selected items and incident edges");
     }
   }
-  const edgesSpan = at(index, "edges");
-  if (!edgesSpan) return { ok: false, failure: failure("TARGET_UNAVAILABLE", "Edges collection is unavailable") };
-  let ranges: TextRange[];
-  try { ranges = arrayRemovalRanges(edgesSpan, [matching[0].edgeIndex]); }
-  catch (error) { return { ok: false, failure: topologyFailure(error) }; }
-  const nextText = applyTextRanges(state.text, ranges);
-  if (nextText.length > JSON_SPAN_LIMITS.sourceLength) return { ok: false, failure: failure("RESOURCE_LIMIT", "Candidate exceeds the length limit") };
-  const after = readBlueprintDocument(nextText, registry);
-  if (after.status !== "read") return { ok: false, failure: failure("CANDIDATE_REJECTED", "Edited document does not satisfy Blueprint v2", after.diagnostics) };
-  return { ok: true, text: nextText, read: after };
 }
 
 function prepareOrderedBlueprintEdits(sourceText: string, edits: readonly BlueprintEdit[], registry: PluginRegistry): BlueprintEditPreparationResult {
@@ -551,6 +568,8 @@ function prepareOrderedBlueprintEdits(sourceText: string, edits: readonly Bluepr
   if (sourceText.startsWith("﻿") || Buffer.from(sourceText, "utf8").toString("utf8") !== sourceText) return failure("ENCODING_INVALID", "Source text must be lossless UTF-8 without a BOM");
   if (!Array.isArray(edits) || edits.length === 0) return failure("INVALID_EDIT", "At least one explicit edit is required");
   if (edits.length > 256) return failure("RESOURCE_LIMIT", "At most 256 edits are supported");
+  try { checkSelections(edits); }
+  catch (error) { return topologyFailure(error); }
   let initialIndex: JsonValueSpan;
   try { initialIndex = indexJsonValueSpans(sourceText); }
   catch (error) { return failure(error instanceof JsonSpanError && error.code !== "JSON_PARSE_ERROR" ? error.code : "SOURCE_REJECTED", "Source cannot be indexed safely"); }
@@ -579,9 +598,18 @@ function prepareOrderedBlueprintEdits(sourceText: string, edits: readonly Bluepr
     }
     let result: StepResult;
     if (edit.kind === "add-node") result = applyAddNodeStep(state, index, edit, registry);
-    else if (edit.kind === "remove-node") result = applyRemoveNodeStep(state, index, edit, registry);
     else if (edit.kind === "add-edge") result = applyAddEdgeStep(state, index, edit, registry);
-    else if (edit.kind === "remove-edge") result = applyRemoveEdgeStep(state, index, edit, registry);
+    else if (isRemoval(edit) || edit.kind === "remove-selection") {
+      const run: Removal[] = edit.kind === "remove-selection" ? [...edit.items] : [edit];
+      while (i < edits.length) {
+        const next = edits[i];
+        if (isRemoval(next)) run.push(next);
+        else if (next?.kind === "remove-selection") run.push(...next.items);
+        else break;
+        ++i;
+      }
+      result = applyRemovals(state, index, run, registry);
+    }
     else return failure("INVALID_EDIT", "Unsupported edit kind");
     if (!result.ok) return result.failure;
     state = { text: result.text, read: result.read };
@@ -600,6 +628,11 @@ export function prepareBlueprintEdits(sourceText: string, edits: readonly Bluepr
   return prepareOrderedBlueprintEdits(sourceText, edits, registry);
 }
 
+function captureRemoval(edit: Removal): Removal {
+  if (edit.kind === "remove-edge") return { kind: "remove-edge", edgeId: edit.edgeId };
+  return { kind: "remove-node", nodeId: edit.nodeId, edgeIds: Array.isArray(edit.edgeIds) ? [...edit.edgeIds] : edit.edgeIds };
+}
+
 function captureNestedEdit(edit: BlueprintEdit): BlueprintEdit {
   if (!edit || typeof edit !== "object") return edit;
   if (edit.kind === "add-node") {
@@ -609,9 +642,8 @@ function captureNestedEdit(edit: BlueprintEdit): BlueprintEdit {
     }
     return captured as unknown as BlueprintEdit;
   }
-  if (edit.kind === "remove-node") {
-    return { kind: "remove-node", nodeId: edit.nodeId, edgeIds: Array.isArray(edit.edgeIds) ? [...edit.edgeIds] : edit.edgeIds };
-  }
+  if (isRemoval(edit)) return captureRemoval(edit);
+  if (edit.kind === "remove-selection") return { kind: "remove-selection", items: edit.items.map(captureRemoval) };
   if (edit.kind === "add-edge") {
     const from = edit.from && typeof edit.from === "object" ? { nodeId: edit.from.nodeId, portId: edit.from.portId } : edit.from;
     const to = edit.to && typeof edit.to === "object" ? { nodeId: edit.to.nodeId, portId: edit.to.portId } : edit.to;
@@ -629,6 +661,7 @@ export async function saveEditedBlueprintDocument(request: BlueprintEditedDocume
   }
   let edits: readonly BlueprintEdit[];
   try {
+    if (Array.isArray(requestedEdits)) checkSelections(requestedEdits);
     edits = Array.isArray(requestedEdits) ? requestedEdits.map(captureNestedEdit) : requestedEdits;
   } catch (error) {
     return Object.freeze({ ...topologyFailure(error), writeState: "not-written" });

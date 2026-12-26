@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <queue>
+#include <utility>
 
 namespace BlueprintV2Router {
 namespace {
@@ -60,16 +61,24 @@ Path betweenRows(const Request &r, QPointF start, QPointF end, const Cards &card
     const qreal x = start.x() + LanePitch * (down ? out.count - 1 - out.index : out.index);
     const qreal z = end.x() - LanePitch * (down ? in.index : in.count - 1 - in.index);
     QVector<qreal> candidates{std::clamp(preferred, top + pitch, bottom - pitch)};
-    for (const auto &card : r.obstacles)
-        candidates << card.bottom() + pitch << card.top() - pitch;
-    for (const auto &line : r.occupied)
-        if (line.dy() == 0) candidates << line.y1() + pitch << line.y1() - pitch;
+    const auto offer = [&](qreal y) {
+        if (y >= top + pitch && y <= bottom - pitch) candidates.append(y);
+    };
+    for (const auto &card : r.obstacles) {
+        offer(card.bottom() + pitch);
+        offer(card.top() - pitch);
+    }
+    for (const auto &line : r.occupied) {
+        if (line.dy() != 0) continue;
+        offer(line.y1() + pitch);
+        offer(line.y1() - pitch);
+    }
     std::sort(candidates.begin(), candidates.end(), [preferred](qreal a, qreal b) {
         const auto d = std::abs(a - preferred) - std::abs(b - preferred);
         return d == 0 ? a > b : d < 0;
     });
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
     for (qreal y : candidates) {
-        if (y < top + pitch || y > bottom - pitch) continue;
         if (std::any_of(r.occupied.begin(), r.occupied.end(), [&](QLineF line) {
                 return line.dy() == 0 && std::abs(line.y1() - y) < pitch
                        && std::min(x, z) < std::max(line.x1(), line.x2())
@@ -227,7 +236,7 @@ void separateLanes(Path &path, QPointF start, QPointF end, const Cards &cards,
     }
 }
 
-Path tryRoute(const Request &r, qreal margin)
+Path tryRoute(const Request &r, qreal margin, bool forwardOnly = false)
 {
     const auto a = r.output.anchor;
     const auto b = r.input.anchor;
@@ -262,6 +271,7 @@ Path tryRoute(const Request &r, qreal margin)
             if (x == mid) break;
         }
     }
+    if (path.isEmpty() && forwardOnly) return {};
     if (path.isEmpty() && !r.input.card.isNull())
         path = betweenRows(r, start, end, cards);
     if (path.isEmpty()) path = detour(start, end, cards);
@@ -283,6 +293,65 @@ Path route(const Request &r)
         if (!path.isEmpty()) return path;
     }
     return {};
+}
+
+CardIndex::CardIndex(QVector<QRectF> cards)
+    : m_cards(std::move(cards))
+{
+    m_byTop.reserve(m_cards.size());
+    for (int i = 0; i < m_cards.size(); ++i) {
+        m_byTop.append(i);
+        m_maxHeight = std::max(m_maxHeight, m_cards.at(i).height());
+    }
+    std::sort(m_byTop.begin(), m_byTop.end(), [this](int a, int b) {
+        return m_cards.at(a).top() < m_cards.at(b).top();
+    });
+}
+
+template<typename Match>
+bool CardIndex::anyIn(const QRectF &area, Match match) const
+{
+    // Keep a small extra row margin for fractional positions. The final test
+    // is still the same QRectF intersection as for a full scan.
+    auto it = std::lower_bound(m_byTop.cbegin(), m_byTop.cend(), area.top() - m_maxHeight - 1,
+        [this](int index, qreal y) { return m_cards.at(index).top() < y; });
+    for (; it != m_byTop.cend(); ++it) {
+        const auto &card = m_cards.at(*it);
+        if (card.top() > area.bottom()) break;
+        if (card.intersects(area) && match(*it)) return true;
+    }
+    return false;
+}
+
+bool CardIndex::intersects(const QRectF &area) const
+{
+    return anyIn(area, [](int) { return true; });
+}
+
+Path CardIndex::route(Request r, int source, int target) const
+{
+    const auto append = [&](int i) {
+        if (i != source && i != target) r.obstacles.append(m_cards.at(i));
+        return false;
+    };
+    const auto a = r.output.anchor, b = r.input.anchor;
+    if (r.output.card.right() + r.clearance <= r.input.card.left() - r.clearance
+        && a.x() <= r.output.card.right() && b.x() >= r.input.card.left() && !r.input.card.isNull()) {
+        // The first forward attempt bends between the ports. Lane separation
+        // preserves both horizontal directions, so it cannot leave this box.
+        // Include clearance plus a rounding guard, and retain every prior lane.
+        const auto extra = r.obstacles.size();
+        const qreal pad = r.clearance + 1;
+        anyIn(QRectF(a, b).normalized().adjusted(-pad, -pad, pad, pad), append);
+        auto path = tryRoute(r, r.clearance, true);
+        if (!path.isEmpty()) return path;
+        r.obstacles.resize(extra);
+    }
+    // A detour or tighter pass can depend on distant cards. Always restore
+    // the complete obstacle list in the original order for those attempts.
+    r.obstacles.reserve(r.obstacles.size() + m_cards.size());
+    for (int i = 0; i < m_cards.size(); ++i) append(i);
+    return BlueprintV2Router::route(r);
 }
 
 } // namespace BlueprintV2Router

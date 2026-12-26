@@ -338,6 +338,25 @@ Only the authorized scalar value ranges are replaced. Every other text fragment 
 
 Limits are explicit: source and candidate at most 8 Mi UTF-16 code units, at most 250,000 indexed values, 16,384 container depth and 256 operations per batch. Empty batches are rejected. Iterative scanning rejects excess resources before unbounded Reader work and supports deeply nested opaque data without recursive traversal. These edit limits do not redefine the Blueprint machine Schema or the existing Reader/Store acceptance rules.
 
+### Delete an explicit selection
+
+In protocol v2, `preview` and `save` accept a single `remove-selection` command for a large confirmed selection. The editor lists each node with the exact incident edges still present **at that step**. A separately selected edge needs its own removal only if a previous step did not already remove it.
+
+```json
+{
+  "kind": "remove-selection",
+  "items": [
+    { "kind": "remove-node", "nodeId": "sensor", "edgeIds": ["to-filter"] },
+    { "kind": "remove-node", "nodeId": "filter", "edgeIds": [] },
+    { "kind": "remove-edge", "edgeId": "separate-edge" }
+  ]
+}
+```
+
+The editor groups selections larger than 256 operations. It also packs a multi-item removal that fits the reference budget when the unsaved draft would otherwise reach or exceed 256 operations. Each group starts a new source-index space for later property edits.
+
+The 256-operation batch limit still applies. Across its selections, a batch can reference up to 4,096 items and incident edge IDs combined. Empty selections, nested groups, non-removal commands, ambiguous targets and stale incident edge sets fail the entire batch. Consecutive removals share one source index and one validation pass. Scalar edits and additions end that run. Compare-and-save still checks the original disk bytes.
+
 ### Save and edit again
 
 ```typescript

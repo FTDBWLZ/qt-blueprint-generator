@@ -294,6 +294,9 @@ QPolygonF arrowPolygonForLine(const QLineF &line)
     return QPolygonF{tip, tip - dir * length + normal * 4.5, tip - dir * length - normal * 4.5};
 }
 
+class V2EdgeItem;
+class V2NodeItem;
+
 class V2GraphicsScene final : public QGraphicsScene
 {
 public:
@@ -302,6 +305,33 @@ public:
     {
         m_timer.setSingleShot(true);
         connect(&m_timer, &QTimer::timeout, this, &V2GraphicsScene::reroute);
+    }
+
+    // The scene owns these items. Record them in source order while rebuilding
+    // and forget them before clear() deletes the graphics items.
+    void registerNode(V2NodeItem *node) { m_nodes.append(node); }
+    void registerEdge(V2EdgeItem *edge) { m_edges.append(edge); }
+    const QVector<V2NodeItem *> &nodes() const { return m_nodes; }
+    void selectNodes();
+
+    // Card captions are read-only. Share their text layout across repeated
+    // roles and ports, but rebuild it with the scene on theme/language changes.
+    QTextDocument *caption(const QString &text, const QFont &font)
+    {
+        // Binding a control can notify every existing user of that document.
+        // Bound this fan-out even for thousands of identical port names.
+        constexpr qsizetype groupSize = 32;
+        const auto group = m_nodes.size() / groupSize;
+        if (group == m_captions.size()) m_captions.resize(group + 1);
+        auto &document = m_captions[group][qMakePair(font, text)];
+        if (!document) {
+            document = std::make_shared<QTextDocument>();
+            document->setUndoRedoEnabled(false);
+            document->setDocumentMargin(0);
+            document->setDefaultFont(font);
+            document->setPlainText(text);
+        }
+        return document.get();
     }
 
     void scheduleRoutes()
@@ -321,15 +351,25 @@ public:
         m_warning->setText(BlueprintV2View::tr("A connection is blocked. Move overlapping cards apart."));
     }
 
-    void resetRoutes()
+    void clearContents()
     {
         m_timer.stop();
+        m_nodes.clear();
+        m_edges.clear();
+        m_previousCards.clear();
         m_warning->hide();
+        clear();
+        m_captions.clear();
     }
 
 private:
     QTimer m_timer;
     QLabel *m_warning;
+    QVector<V2NodeItem *> m_nodes;
+    QVector<V2EdgeItem *> m_edges;
+    QVector<QRectF> m_previousCards;
+    using Captions = QHash<QPair<QFont, QString>, std::shared_ptr<QTextDocument>>;
+    QVector<Captions> m_captions;
 
 
 protected:
@@ -372,8 +412,10 @@ protected:
     }
 };
 
-class V2EdgeItem;
-class V2NodeItem;
+const QVector<V2NodeItem *> &sceneNodes(QGraphicsScene *scene)
+{
+    return static_cast<V2GraphicsScene *>(scene)->nodes();
+}
 
 class V2NodeLibraryTree final : public QTreeWidget
 {
@@ -443,6 +485,7 @@ struct BlueprintV2GroupDragState
 {
     bool active = false;
     bool moved = false;
+    bool movingMembers = false;
     V2NodeItem *anchorNode = nullptr;
     QPointF anchorStartPos;
     QPointF pressScenePos;
@@ -452,6 +495,7 @@ struct BlueprintV2GroupDragState
     {
         active = false;
         moved = false;
+        movingMembers = false;
         anchorNode = nullptr;
         anchorStartPos = QPointF();
         pressScenePos = QPointF();
@@ -558,7 +602,8 @@ public:
         qreal localY = portBaseY();
     };
 
-    V2NodeItem(int sourceIndex,
+    V2NodeItem(V2GraphicsScene *canvas,
+               int sourceIndex,
                const QString &nodeId,
                const QString &typeId,
                bool known,
@@ -605,12 +650,10 @@ public:
             auto *line = new QGraphicsTextItem(this);
             auto font = QApplication::font();
             font.setBold(bold);
-            line->setFont(font);
-            line->document()->setDocumentMargin(0);
             const qreal reserved = bold && showRole ? rect.width() / 3 + 8 : 0;
             const qreal available = paired ? rect.width() / 2 - 22 : rect.width() - 32 - reserved;
             const auto visible = QFontMetricsF(font).elidedText(text, Qt::ElideRight, available);
-            line->setPlainText(visible);
+            line->setDocument(canvas->caption(visible, font));
             if (visible != text && y >= portBaseY())
                 line->setToolTip(QStringLiteral("<qt>%1</qt>").arg(text.toHtmlEscaped()));
             line->setDefaultTextColor(y > headerHeight() && y < portBaseY() ? colors.textMuted : colors.text);
@@ -1038,11 +1081,17 @@ protected:
             if (rawDelta.manhattanLength() > 0.0 || commonDelta.manhattanLength() > 0.0) {
                 m_groupDrag->moved = true;
             }
-            for (const auto &entry : m_groupDrag->members) {
-                if (entry.first) {
-                    entry.first->setPosSuppressed(entry.second + commonDelta);
-                }
+            // Record each position, then publish one coherent layout.
+            bool changed = false;
+            m_groupDrag->movingMembers = true;
+            for (const auto &entry : std::as_const(m_groupDrag->members)) {
+                if (!entry.first) continue;
+                const auto before = entry.first->pos();
+                entry.first->setPosSuppressed(entry.second + commonDelta);
+                changed |= entry.first->pos() != before;
             }
+            m_groupDrag->movingMembers = false;
+            if (changed && m_positionCallback) m_positionCallback(m_sourceIndex, pos());
             event->accept();
             return;
         }
@@ -1064,7 +1113,7 @@ protected:
             event->accept();
             return;
         }
-        if (scene()) static_cast<V2GraphicsScene *>(scene())->reroute();
+        if (scene()) static_cast<V2GraphicsScene *>(scene())->flushPendingRoutes();
         const bool wasGroupDrag = m_groupDrag && m_groupDrag->active
                                   && m_groupDrag->anchorNode == this && m_groupDrag->moved;
         if (m_groupDrag && m_groupDrag->anchorNode == this) {
@@ -1200,9 +1249,16 @@ BlueprintV2IncidentEdgeInfo missingConnection(QGraphicsScene *scene, const QJson
     return link;
 }
 
-using RouterCards = QVector<QPair<const V2NodeItem *, QRectF>>;
+QVector<QRectF> cardRects(const QVector<V2NodeItem *> &nodes)
+{
+    QVector<QRectF> cards;
+    cards.reserve(nodes.size());
+    for (const auto *node : nodes)
+        cards.append(node->mapRectToScene(node->rect()));
+    return cards;
+}
 
-BlueprintV2Router::Request routeRequest(const RouterCards &cards, const V2NodeItem *source,
+BlueprintV2Router::Request routeRequest(const V2NodeItem *source,
                                        int output, const V2NodeItem *target, int input,
                                        QPointF pointer = {})
 {
@@ -1221,12 +1277,10 @@ BlueprintV2Router::Request routeRequest(const RouterCards &cards, const V2NodeIt
     r.output = port(source, output, true);
     if (target) r.input = port(target, input, false);
     else r.input.anchor = pointer;
-    for (const auto &[node, card] : cards)
-        if (node != source && node != target) r.obstacles << card;
     return r;
 }
 
-QPainterPath wirePath(const QVector<QPointF> &points, const RouterCards &cards = {})
+QPainterPath wirePath(const QVector<QPointF> &points, const BlueprintV2Router::CardIndex &cards = {})
 {
     if (points.isEmpty()) return {};
     QPainterPath path(points.first());
@@ -1239,9 +1293,7 @@ QPainterPath wirePath(const QVector<QPointF> &points, const RouterCards &cards =
         const qreal controlX = lane + (lane - (a.x() + b.x()) / 2) / 3;
         const QRectF corridor = QRectF(a, b).normalized().adjusted(1, -6, -1, 6);
         if (controlX > a.x() + 14 && controlX < b.x() - 14
-            && std::none_of(cards.cbegin(), cards.cend(), [&](const auto &card) {
-                return corridor.intersects(card.second);
-            })) {
+            && !cards.intersects(corridor)) {
             path.lineTo(a + QPointF(14, 0));
             path.cubicTo(QPointF(controlX, a.y()), QPointF(controlX, b.y()), b - QPointF(14, 0));
             path.lineTo(b);
@@ -1262,9 +1314,7 @@ QPainterPath wirePath(const QVector<QPointF> &points, const RouterCards &cards =
             const auto a = back.pointAt(in / back.length());
             const auto b = ahead.pointAt(out / ahead.length());
             const auto box = QRectF(a, b).normalized().adjusted(-6, -6, 6, 6);
-            if (std::none_of(cards.cbegin(), cards.cend(), [&](const auto &card) {
-                    return box.intersects(card.second);
-                })) {
+            if (!cards.intersects(box)) {
                 path.lineTo(a);
                 path.quadTo(corner, b);
                 continue;
@@ -1280,6 +1330,8 @@ struct AssignedRoutes {
     using Endpoint = QPair<int, int>; // Node source index and port index.
     QHash<QPair<Endpoint, Endpoint>, QVector<QPointF>> edges;
     QVector<QLineF> occupied;
+    QRectF changedCards;
+    QRectF changedEdges;
 };
 
 class V2EdgeItem final : public QGraphicsLineItem
@@ -1345,7 +1397,7 @@ public:
         update();
     }
 
-    bool updateEndpoints(const RouterCards &cards, AssignedRoutes &routes)
+    bool updateEndpoints(const BlueprintV2Router::CardIndex &cards, AssignedRoutes &routes)
     {
         // The document lists edges before channels. A matching channel follows
         // its edge exactly, even when another wire took the preferred lane.
@@ -1355,11 +1407,24 @@ public:
         if (m_isChannel && routes.edges.contains(key)) {
             points = routes.edges.value(key);
         } else {
-            auto request = routeRequest(cards, m_sourceNode, m_sourcePortIndex, m_targetNode, m_targetPortIndex);
+            auto request = routeRequest(m_sourceNode, m_sourcePortIndex, m_targetNode, m_targetPortIndex);
             request.occupied = routes.occupied;
-            points = BlueprintV2Router::route(request);
+            points = cards.route(std::move(request), m_sourceNode->sourceIndex(), m_targetNode->sourceIndex());
             if (!m_isChannel) routes.edges.insert(key, points);
         }
+        // Always reserve lanes, even for edges whose painting did not change.
+        if (!m_isChannel) {
+            for (int i = 2; i + 1 < points.size(); ++i)
+                routes.occupied.append(QLineF(points.at(i - 1), points.at(i)));
+        }
+        // Compare exact coordinates. Nearby cards can suppress a rounded
+        // corner or a label even when the polyline itself has not changed.
+        if (points.size() >= 2 && !routes.changedCards.intersects(m_paintArea)
+            && std::equal(points.cbegin(), points.cend(), m_points.cbegin(), m_points.cend(),
+                          [](QPointF p, QPointF q) { return p.x() == q.x() && p.y() == q.y(); }))
+            return true;
+        if (!routes.changedCards.isNull()) routes.changedEdges |= boundingRect();
+        m_points = points;
         prepareGeometryChange();
         setLine(QLineF(m_sourceNode->portScenePos(m_sourcePortIndex), m_targetNode->portScenePos(m_targetPortIndex)));
         m_route = wirePath(points, cards);
@@ -1372,7 +1437,12 @@ public:
             return false;
         }
 
-        const QLineF last(points[points.size() - 2], points.last());
+        // Smoothing tests stay within six pixels of the polyline bounds;
+        // the label can extend half its size and four pixels beyond them.
+        const qreal dx = 7 + qMax(0.0, m_labelSize.width()) / 2;
+        const qreal dy = 7 + qMax(0.0, m_labelSize.height()) / 2;
+        m_paintArea = QPolygonF(points).boundingRect().adjusted(-dx, -dy, dx, dy);
+        const QLineF last(points.at(points.size() - 2), points.constLast());
         m_arrowPolygon = arrowPolygonForLine(last);
         QPainterPathStroker stroker;
         stroker.setWidth(EdgeHitWidth);
@@ -1382,23 +1452,29 @@ public:
 
         qreal longest = 0;
         for (int i = 1; i < points.size(); ++i) {
-            const QLineF segment(points[i - 1], points[i]);
-            if (!m_isChannel && i > 1 && i < points.size() - 1) routes.occupied << segment;
+            const QLineF segment(points.at(i - 1), points.at(i));
             if (segment.dy() != 0) continue;
             if (m_labelSize.isEmpty() || segment.length() <= longest) continue;
             QRectF box(QPointF(), m_labelSize);
             box.moveCenter(segment.center());
             if (!m_hitPath.contains(box.center())) box.moveCenter(m_route.pointAtPercent(0.5));
             const auto padded = box.adjusted(-4, -4, 4, 4);
-            if (std::none_of(cards.cbegin(), cards.cend(), [&](const auto &item) {
-                    return item.second.intersects(padded);
-                })) {
+            if (!cards.intersects(padded)) {
                 m_labelRect = box;
                 longest = segment.length();
             }
         }
+        if (!routes.changedCards.isNull()) routes.changedEdges |= boundingRect();
         update();
         return true;
+    }
+
+    void refreshLabel(const QRectF &changedEdges)
+    {
+        // labelAreaClear() also depends on other wires. If one enters or
+        // leaves this label, repaint the whole caption, not only the overlap.
+        if (changedEdges.intersects(m_labelRect))
+            update(m_labelRect.adjusted(-1, -1, 1, 1));
     }
 
     QRectF boundingRect() const override
@@ -1509,6 +1585,8 @@ private:
     int m_targetPortIndex = 0;
     bool m_isChannel = false;
     bool m_hovered = false;
+    QVector<QPointF> m_points;
+    QRectF m_paintArea;
     QPainterPath m_route;
     QPainterPath m_hitPath;
     QPolygonF m_arrowPolygon;
@@ -1518,6 +1596,20 @@ private:
     QRectF m_labelRect;
 };
 
+void V2GraphicsScene::selectNodes()
+{
+    bool changed = false;
+    {
+        const QSignalBlocker block(this);
+        for (auto *node : std::as_const(m_nodes)) {
+            if (node->isSelected()) continue;
+            node->setSelected(true);
+            changed |= node->isSelected();
+        }
+    }
+    if (changed) emit selectionChanged();
+}
+
 Q_LOGGING_CATEGORY(routeTiming, "blueprint.canvas.routing", QtWarningMsg)
 
 void V2GraphicsScene::reroute()
@@ -1526,19 +1618,32 @@ void V2GraphicsScene::reroute()
     if (routeTiming().isDebugEnabled())
         elapsed.start();
     m_timer.stop();
-    RouterCards cards;
-    QVector<V2EdgeItem *> edges;
-    // Process edges in document order, independent of old paths or selection.
-    for (auto *item : items(Qt::AscendingOrder)) {
-        if (auto *node = dynamic_cast<V2NodeItem *>(item))
-            cards.append({node, node->mapRectToScene(node->rect())});
-        else if (auto *edge = dynamic_cast<V2EdgeItem *>(item))
-            edges << edge;
-    }
     AssignedRoutes routes;
+    const auto rects = cardRects(m_nodes);
+    if (m_previousCards.size() == rects.size()) {
+        for (int i = 0; i < rects.size(); ++i) {
+            const auto &before = m_previousCards.at(i);
+            const auto &after = rects.at(i);
+            if (before.x() != after.x() || before.y() != after.y()
+                || before.width() != after.width() || before.height() != after.height())
+                routes.changedCards |= before.united(after);
+        }
+    }
+    if (!routes.changedCards.isNull()) {
+        // Cover the card's port hit areas used by labelAreaClear().
+        routes.changedCards.adjust(-OutputPortHitRadius, -4, OutputPortHitRadius, 4);
+    }
+    m_previousCards = rects;
+    const BlueprintV2Router::CardIndex cards(rects);
+    // Process edges in document order, independent of old paths or selection.
+    const auto &edges = m_edges;
     bool blocked = false;
     for (auto *edge : edges)
         if (!edge->updateEndpoints(cards, routes)) blocked = true;
+    if (!routes.changedEdges.isNull()) {
+        for (auto *edge : edges)
+            edge->refreshLabel(routes.changedEdges);
+    }
     m_warning->setVisible(blocked);
     if (elapsed.isValid())
         qCDebug(routeTiming) << "edges" << edges.size() << "ns" << elapsed.nsecsElapsed();
@@ -2582,13 +2687,8 @@ BlueprintV2Layout BlueprintV2View::exportLayout() const
 
 QPointF BlueprintV2View::nodePosition(int sourceIndex) const
 {
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-            if (node->sourceIndex() == sourceIndex) {
-                return node->pos();
-            }
-        }
-    }
+    if (const auto *node = sceneNodes(m_scene).value(sourceIndex))
+        return node->pos();
     return m_sessionPositions.value(sourceIndex, QPointF(0.0, 0.0));
 }
 
@@ -2637,11 +2737,7 @@ void BlueprintV2View::resetView()
 
 void BlueprintV2View::selectAllNodes()
 {
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (item->data(0).isValid() && (item->flags() & QGraphicsItem::ItemIsSelectable)) {
-            item->setSelected(true);
-        }
-    }
+    static_cast<V2GraphicsScene *>(m_scene)->selectNodes();
 }
 
 void BlueprintV2View::setGridSnapEnabled(bool enabled)
@@ -2825,13 +2921,9 @@ void BlueprintV2View::clearSceneItems()
     }
     m_suppressLayoutNotifications = true;
     const QSignalBlocker blocked(m_scene);
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-            node->clearEdges();
-        }
-    }
-    static_cast<V2GraphicsScene *>(m_scene)->resetRoutes();
-    m_scene->clear();
+    for (auto *node : sceneNodes(m_scene))
+        node->clearEdges();
+    static_cast<V2GraphicsScene *>(m_scene)->clearContents();
     m_suppressLayoutNotifications = false;
 }
 
@@ -3139,9 +3231,7 @@ void BlueprintV2View::showFindResult(int direction)
     const int next = direction == 0 || current < 0
                          ? (direction < 0 ? count - 1 : 0)
                          : (current + direction + count) % count;
-    for (auto *item : m_scene->items()) {
-        auto *node = dynamic_cast<V2NodeItem *>(item);
-        if (!node || node->sourceIndex() != m_findMatches.at(next)) continue;
+    if (auto *node = sceneNodes(m_scene).value(m_findMatches.at(next))) {
         {
             const QSignalBlocker block(m_scene);
             m_scene->clearSelection();
@@ -3328,7 +3418,11 @@ void BlueprintV2View::requestDeleteSelection()
                         this);
         box.setObjectName(QStringLiteral("v2DeleteIncidentEdgesDialog"));
         box.setTextFormat(Qt::PlainText);
-        box.setInformativeText(edgeLines.join(QLatin1Char('\n')));
+        const auto details = edgeLines.join(QLatin1Char('\n'));
+        if (edgeLines.size() > 10 || details.size() > 800)
+            box.setDetailedText(details);
+        else
+            box.setInformativeText(details);
         QPushButton *deleteButton = box.addButton(tr("Delete"), QMessageBox::AcceptRole);
         deleteButton->setObjectName(QStringLiteral("v2ConfirmDeleteButton"));
         QPushButton *cancelButton = box.addButton(QMessageBox::Cancel);
@@ -3340,7 +3434,13 @@ void BlueprintV2View::requestDeleteSelection()
         }
     }
 
-    emit topologyRequested(plan.edits);
+    // Keep the 256-command transport ceiling. Even a large confirmed
+    // selection is one undo step with explicit incident edge identities.
+    if (plan.edits.size() > 256) {
+        emit topologyRequested(QJsonArray{QJsonObject{{"kind", "remove-selection"}, {"items", plan.edits}}});
+    } else {
+        emit topologyRequested(plan.edits);
+    }
 }
 
 void BlueprintV2View::requestUndo()
@@ -3366,14 +3466,8 @@ void BlueprintV2View::requestEditPropertiesForNode(int sourceIndex)
     }
     if (selectedSourceIndex() != sourceIndex) {
         m_scene->clearSelection();
-        for (QGraphicsItem *item : m_scene->items()) {
-            if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-                if (node->sourceIndex() == sourceIndex) {
-                    node->setSelected(true);
-                    break;
-                }
-            }
-        }
+        if (auto *node = sceneNodes(m_scene).value(sourceIndex))
+            node->setSelected(true);
     }
     emit editPropertiesRequested();
 }
@@ -3404,15 +3498,7 @@ void BlueprintV2View::beginPortDrag(int sourceNodeIndex, int sourcePortIndex)
     if (!isTopologyEditable()) {
         return;
     }
-    V2NodeItem *sourceNode = nullptr;
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-            if (node->sourceIndex() == sourceNodeIndex) {
-                sourceNode = node;
-                break;
-            }
-        }
-    }
+    auto *sourceNode = sceneNodes(m_scene).value(sourceNodeIndex);
     if (!sourceNode || sourceNode->isDuplicateId() || sourceNode->nodeId().isEmpty()) {
         return;
     }
@@ -3450,12 +3536,9 @@ void BlueprintV2View::beginPortDrag(int sourceNodeIndex, int sourcePortIndex)
     sourceNode->setActiveSourcePort(sourcePortIndex);
     const PortDragContext context(m_reply.value(QStringLiteral("document")).toObject(), sourceNode->nodeId(),
                                   port.kind == QStringLiteral("control"));
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-            if (node->showPortSuggestions(*sourceNode, port, context)) {
-                m_portDrag->hasSuggestedInputs = true;
-            }
-        }
+    for (auto *node : sceneNodes(m_scene)) {
+        if (node->showPortSuggestions(*sourceNode, port, context))
+            m_portDrag->hasSuggestedInputs = true;
     }
 
     updatePortDrag(sourceNode->portScenePos(sourcePortIndex));
@@ -3510,13 +3593,12 @@ void BlueprintV2View::updatePortDrag(const QPointF &scenePos)
                    ? tr("Highlighted inputs are suggestions. Esc cancels.")
                    : tr("No suggested inputs. Drop on an input to check. Esc cancels.");
     }
-    RouterCards cards;
-    for (auto *item : m_scene->items())
-        if (auto *node = dynamic_cast<V2NodeItem *>(item))
-            cards.append({node, node->mapRectToScene(node->rect())});
-    const auto request = routeRequest(cards, m_portDrag->sourceNode, m_portDrag->sourcePortIndex,
+    const BlueprintV2Router::CardIndex cards(cardRects(sceneNodes(m_scene)));
+    const auto request = routeRequest(m_portDrag->sourceNode, m_portDrag->sourcePortIndex,
                                       targetNode, targetPortIndex, scenePos);
-    auto path = wirePath(BlueprintV2Router::route(request), cards);
+    const auto points = cards.route(request, m_portDrag->sourceNode->sourceIndex(),
+                                    targetNode ? targetNode->sourceIndex() : -1);
+    auto path = wirePath(points, cards);
     if (path.isEmpty()) {
         // A pointer inside a card has no obstacle-free path. Keep the gesture
         // visible without relaxing the routing rules for committed connections.
@@ -3594,11 +3676,8 @@ void BlueprintV2View::cancelPortDrag()
     }
     m_portDragHint->hide();
     if (m_scene) {
-        for (QGraphicsItem *item : m_scene->items()) {
-            if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-                node->cancelPortDrag();
-            }
-        }
+        for (auto *node : sceneNodes(m_scene))
+            node->cancelPortDrag();
         if (m_portDrag->previewItem) {
             m_scene->removeItem(m_portDrag->previewItem);
             delete m_portDrag->previewItem;
@@ -3610,11 +3689,9 @@ void BlueprintV2View::cancelPortDrag()
 QRectF BlueprintV2View::nodesBoundingRect() const
 {
     QRectF bounds;
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (dynamic_cast<V2NodeItem *>(item)) {
-            bounds = bounds.isNull() ? item->sceneBoundingRect()
-                                     : bounds.united(item->sceneBoundingRect());
-        }
+    for (const auto *node : sceneNodes(m_scene)) {
+        bounds = bounds.isNull() ? node->sceneBoundingRect()
+                                 : bounds.united(node->sceneBoundingRect());
     }
     return bounds;
 }
@@ -3702,15 +3779,10 @@ void BlueprintV2View::handleNodeMoved(int sourceIndex, const QPointF &position)
         return;
     }
     m_sessionPositions.insert(sourceIndex, position);
-    for (QGraphicsItem *item : m_scene->items()) {
-        if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-            if (node->sourceIndex() == sourceIndex && !node->isDuplicateId() && !node->nodeId().isEmpty()) {
-                m_sessionPositionsById.insert(node->nodeId(), position);
-                break;
-            }
-        }
-    }
-    if (m_suppressLayoutNotifications) {
+    const auto *node = sceneNodes(m_scene).value(sourceIndex);
+    if (node && !node->isDuplicateId() && !node->nodeId().isEmpty())
+        m_sessionPositionsById.insert(node->nodeId(), position);
+    if (m_suppressLayoutNotifications || m_groupDrag->movingMembers) {
         return;
     }
     expandSceneRect(&position);
@@ -3895,13 +3967,10 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
 
     QHash<int, QPointF> oldPositionsByIndex = m_sessionPositions;
     if (preservePositions) {
-        for (QGraphicsItem *item : m_scene->items()) {
-            if (auto *node = dynamic_cast<V2NodeItem *>(item)) {
-                oldPositionsByIndex.insert(node->sourceIndex(), node->pos());
-                if (!node->isDuplicateId() && !node->nodeId().isEmpty()) {
-                    m_sessionPositionsById.insert(node->nodeId(), node->pos());
-                }
-            }
+        for (const auto *node : sceneNodes(m_scene)) {
+            oldPositionsByIndex.insert(node->sourceIndex(), node->pos());
+            if (!node->isDuplicateId() && !node->nodeId().isEmpty())
+                m_sessionPositionsById.insert(node->nodeId(), node->pos());
         }
     }
 
@@ -4013,8 +4082,10 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
     m_suppressLayoutNotifications = true;
     QSignalBlocker blocked(m_scene);
 
-    QVector<V2NodeItem *> items;
-    items.reserve(nodes.size());
+    auto *scene = static_cast<V2GraphicsScene *>(m_scene);
+    const auto &items = scene->nodes();
+    QHash<QString, int> uniqueIndex;
+    uniqueIndex.reserve(nodes.size());
     QVector<QRectF> occupiedBounds;
     for (int i = 0; i < nodes.size(); ++i) {
         const QJsonObject node = nodes.at(i).toObject();
@@ -4057,6 +4128,7 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
 
         const QRectF cardRect(QPointF(), cardSizes.at(i));
         auto *item = new V2NodeItem(
+            scene,
             i,
             nodeId,
             node.value(QStringLiteral("typeId")).toString(),
@@ -4088,7 +4160,9 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
         } else if (preservedSelectionByIndex.contains(i)) {
             item->setSelected(true);
         }
-        items.append(item);
+        if (!duplicateId && !nodeId.isEmpty())
+            uniqueIndex.insert(nodeId, i);
+        scene->registerNode(item);
     }
 
     // Place library additions using the final card bounds, including port hit areas.
@@ -4115,16 +4189,7 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
 
     QStringList relationships;
     const auto resolveEndpoint = [&](const QJsonObject &ep, int &nodeIndex, int &portIndex) -> bool {
-        int foundIndex = -1;
-        for (int i = 0; i < nodes.size(); ++i) {
-            const QJsonObject n = nodes.at(i).toObject();
-            if (n.value(QStringLiteral("nodeId")) == ep.value(QStringLiteral("nodeId"))) {
-                if (foundIndex != -1) {
-                    return false;
-                }
-                foundIndex = i;
-            }
-        }
+        const int foundIndex = uniqueIndex.value(ep.value(QStringLiteral("nodeId")).toString(), -1);
         if (foundIndex < 0) {
             return false;
         }
@@ -4177,6 +4242,7 @@ void BlueprintV2View::rebuildScene(bool preservePositions,
                                             items[targetNodeIdx], targetPortIdx,
                                             isChannel, label);
                 m_scene->addItem(edge);
+                scene->registerEdge(edge);
                 items[sourceNodeIdx]->addEdge(edge);
                 if (targetNodeIdx != sourceNodeIdx) {
                     items[targetNodeIdx]->addEdge(edge);

@@ -1830,6 +1830,35 @@ private slots:
         QVERIFY(topology.isEmpty());
     }
 
+    void nearbyCardChangesCurveEvenWhenRoutingLaneStaysClear()
+    {
+        const auto doc = makeSampleReadResult()["document"].toObject();
+        const auto reply = makeReadResult(doc["nodes"].toArray(), doc["edges"].toArray());
+        BlueprintV2Layout positions;
+        positions.positions = {{"start", {10.25, 10.25}}, {"compute", {1630.25, 320.75}},
+                               {"result", {2250.5, 40.25}}, {"isolated", {400, 850}}};
+        BlueprintV2View view;
+        view.setGridSnapEnabled(false);
+        view.openDocument(reply, &positions);
+        auto *scene = view.graphicsView()->scene();
+        auto *wire = edgeItemForId(scene, "e-start-compute");
+        auto *other = nodeItemForIndex(scene, 3);
+        QVERIFY(wire && other);
+        const auto curve = wire->shape();
+        // The orthogonal lane is at x≈988. This card only enters the
+        // smoothing corridor, so the raw bend positions still match.
+        other->setPos(420, 300);
+        QVERIFY(wire->shape() != curve);
+        BlueprintV2View fresh;
+        const auto moved = view.exportLayout();
+        fresh.openDocument(reply, &moved);
+        auto *rebuilt = edgeItemForId(fresh.graphicsView()->scene(), "e-start-compute");
+        QVERIFY(rebuilt);
+        QCOMPARE(wire->shape(), rebuilt->shape());
+        other->setPos(400, 850);
+        QCOMPARE(wire->shape(), curve);
+    }
+
     void blockedEdgeLeavesMultiSelection()
     {
         BlueprintV2View view;
@@ -2113,6 +2142,128 @@ private slots:
         QCOMPARE(topoSpy.size(), 3);
         QCOMPARE(topoSpy.last().first().toJsonArray().first().toObject().value("edgeId").toString(),
                  edgeId);
+    }
+
+    void selectAllNotifiesOnceAndPreservesSelectedEdges()
+    {
+        BlueprintV2View view;
+        view.openDocument(makeSampleReadResult());
+        auto *scene = view.graphicsView()->scene();
+        for (auto *item : scene->items()) {
+            if (item->data(1).toString() == QStringLiteral("e-start-compute"))
+                item->setSelected(true);
+        }
+        QCOMPARE(view.selectedEdgeIds(), QStringList{"e-start-compute"});
+        QSignalSpy changed(&view, &BlueprintV2View::selectionChanged);
+        QSignalSpy sceneChanged(scene, &QGraphicsScene::selectionChanged);
+        view.selectAllNodes();
+        QCOMPARE(view.selectedSourceIndices(), QVector<int>({0, 1, 2, 3}));
+        QCOMPARE(view.selectedEdgeIds(), QStringList{"e-start-compute"});
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(sceneChanged.size(), 1);
+        view.selectAllNodes();
+        QCOMPARE(changed.size(), 1);
+        view.clearDocument();
+        view.selectAllNodes();
+        QVERIFY(view.selectedSourceIndices().isEmpty());
+    }
+
+    void groupDragPublishesOnlyTheFinalPositionsPerMove()
+    {
+        BlueprintV2View view;
+        view.resize(1300, 780);
+        view.show();
+        view.setGridSnapEnabled(false);
+        view.openDocument(makeSampleReadResult());
+        QCoreApplication::processEvents();
+        view.selectAllNodes();
+        const auto before = view.exportLayout().positions;
+        auto *canvas = view.graphicsView();
+        const auto *anchor = nodeItemForIndex(canvas->scene(), 0);
+        QVERIFY(anchor);
+        const auto start = canvas->mapFromScene(anchor->mapToScene(80, 15));
+        const auto finish = start + QPoint(28, 22);
+        QVERIFY(canvas->viewport()->rect().contains(start));
+        QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, start);
+        QSignalSpy changes(&view, &BlueprintV2View::layoutChanged);
+        sendHeldMouseMove(canvas, finish, Qt::LeftButton);
+        QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, finish);
+        const auto after = view.exportLayout().positions;
+        const auto delta = after.value("start") - before.value("start");
+        QVERIFY(!delta.isNull());
+        for (auto it = before.cbegin(); it != before.cend(); ++it)
+            QCOMPARE(after.value(it.key()), it.value() + delta);
+        QCOMPARE(changes.size(), 1);
+    }
+
+    void longDeletionConfirmationListsEveryWireAndDefaultsToCancel()
+    {
+        BlueprintV2View view;
+        view.resize(1100, 700);
+        view.show();
+        const auto doc = makeSampleReadResult()["document"].toObject();
+        QJsonArray edges;
+        for (int i = 0; i < 60; ++i) {
+            auto edge = doc["edges"].toArray().at(0).toObject();
+            edge["id"] = QStringLiteral("wire-%1").arg(i);
+            edges.append(edge);
+        }
+        view.openDocument(makeReadResult(doc["nodes"].toArray(), edges));
+        view.setEditorCatalog(makeSampleCatalog(), "main");
+        view.setEditorState(true, false, false);
+        view.selectAllNodes();
+        QSignalSpy requests(&view, &BlueprintV2View::topologyRequested);
+        QString details;
+        bool cancelDefault = false;
+        QTimer::singleShot(0, &view, [&] {
+            auto *box = view.findChild<QMessageBox *>("v2DeleteIncidentEdgesDialog");
+            if (!box) return;
+            details = box->detailedText();
+            cancelDefault = box->defaultButton() == box->button(QMessageBox::Cancel);
+            box->reject();
+        });
+        QTest::keyClick(view.graphicsView(), Qt::Key_Delete);
+        QVERIFY(cancelDefault);
+        QVERIFY(requests.isEmpty());
+        QCOMPARE(details.count("wire-"), 60);
+        QVERIFY(details.contains("wire-59 (start.flow-out"));
+    }
+
+    void largeSelectionUsesOneExplicitRemovalCommand()
+    {
+        BlueprintV2View view;
+        view.resize(1280, 760);
+        view.show();
+        QJsonArray nodes;
+        const auto prototype = makeSampleReadResult()["nodes"].toArray().at(1).toObject()["data"].toObject();
+        for (int i = 0; i < 300; ++i) {
+            auto node = prototype;
+            node["id"] = QString("n%1").arg(i);
+            nodes.append(node);
+        }
+        view.openDocument(makeReadResult(nodes, {}));
+        view.setEditorCatalog(makeSampleCatalog(), "main");
+        view.setEditorState(true, false, false);
+        QCoreApplication::processEvents();
+        view.selectAllNodes();
+        QCOMPARE(view.selectedSourceIndices().size(), 300);
+        QSignalSpy requests(&view, &BlueprintV2View::topologyRequested);
+        view.graphicsView()->setFocus();
+        QTest::keyClick(view.graphicsView(), Qt::Key_Delete);
+        QCOMPARE(requests.size(), 1);
+        const auto edits = requests.first().at(0).toJsonArray();
+        QCOMPARE(edits.size(), 1);
+        QCOMPARE(edits.first().toObject()["kind"].toString(), QStringLiteral("remove-selection"));
+        const auto items = edits.first().toObject()["items"].toArray();
+        QCOMPARE(items.size(), 300);
+        for (int i = 0; i < items.size(); ++i) {
+            const auto entry = items.at(i).toObject();
+            QCOMPARE(entry["nodeId"].toString(), QString("n%1").arg(i));
+            QCOMPARE(entry["kind"].toString(), QStringLiteral("remove-node"));
+            QCOMPARE(entry["edgeIds"].toArray().size(), 0);
+        }
+        // The signal only requests a preview. Never remove nodes optimistically.
+        QCOMPARE(view.exportLayout().positions.size(), 300);
     }
 
     void marqueeMultiDeleteWithExplicitIncidentEdgeConfirmation()
