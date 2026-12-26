@@ -56,6 +56,7 @@ struct CandidateReviewDialog::Impl {
         RefreshError,
         Refreshed,
         ConsistencyError,
+        BeforeApplyError,
         AcceptError,
         Accepted,
         RejectError,
@@ -437,6 +438,9 @@ struct CandidateReviewDialog::Impl {
                 break;
             case Status::ConsistencyError:
                 message = CandidateReviewDialog::tr("Project consistency check failed: %1").arg(f.error);
+                break;
+            case Status::BeforeApplyError:
+                message = CandidateReviewDialog::tr("Cannot accept candidate: %1").arg(f.error);
                 break;
             case Status::AcceptError:
                 message = CandidateReviewDialog::tr("Cannot accept candidate: %1. Refresh the preview if files have changed.").arg(f.error);
@@ -1823,7 +1827,7 @@ struct CandidateReviewDialog::Impl {
         }
         auto content = edited ? std::optional<QByteArray>(files[row].draft.toUtf8()) : std::nullopt;
         if (beforeApply && !beforeApply(&error)) {
-            setStatus(Status::AcceptError, error);
+            setStatus(Status::BeforeApplyError, error);
             return;
         }
         if (!GenerationService::acceptCandidate(workspace, preview, confirmed, content, &error,

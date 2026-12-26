@@ -86,6 +86,30 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
     }
+    void longLocalSourceCanBeEditedTwice()
+    {
+        QTemporaryDir dir;
+        QVERIFY(scaffold(dir.path()));
+        const QString relative = "src/" + QString(120, 'a') + "/" + QString(120, 'b')
+            + QStringLiteral("/模块 校准.cpp");
+        const QString source = dir.filePath("generated-project/" + relative);
+        QVERIFY(source.size() > 260);
+        QVERIFY(write(source, "// original"));
+        WorkspaceBrowserWidget widget;
+        QVERIFY(widget.setWorkspacePath(dir.path()));
+        widget.openFile(relative);
+        auto *editor = preview(widget);
+        QVERIFY(editor && !editor->isReadOnly());
+        typeAtEnd(editor, " 1");
+        QVERIFY(widget.saveCurrentFile());
+        QVERIFY(!widget.hasUnsavedChanges());
+        // QSaveFile replaces the file. Its refreshed identity must also be available.
+        typeAtEnd(editor, " 2");
+        QVERIFY(widget.saveCurrentFile());
+        QFile saved(source);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), "// original 1 2");
+    }
     void unicodeTextSurvivesUnrelatedEdit_data()
     {
         QTest::addColumn<ushort>("codePoint");

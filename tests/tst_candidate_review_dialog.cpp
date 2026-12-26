@@ -294,6 +294,37 @@ private slots:
         QVERIFY(!prompted);
     }
 
+    void failedHistorySnapshotKeepsCandidateForRetry()
+    {
+        QTemporaryDir dir;
+        QVERIFY(prepare(dir.path()));
+        const auto session = ReviewStore::openInitial(dir.path(), "review", candidate(), "identity");
+        QVERIFY(session);
+        CandidateReviewDialog::ReviewIntegration review;
+        review.session = *session;
+        int attempts = 0;
+        review.beforeApply = [&](QString *error) {
+            if (++attempts > 1) return true;
+            *error = QStringLiteral("Could not save an automatic project version.");
+            return false;
+        };
+        CandidateReviewDialog dialog(blueprint(), dir.path(), review);
+        dialog.show();
+        auto *accept = dialog.findChild<QPushButton *>("acceptCandidateButton");
+        auto *status = dialog.findChild<QLabel *>("reviewStatus");
+        QVERIFY(accept && status && accept->isEnabled());
+        accept->click();
+        QCOMPARE(attempts, 1);
+        QCOMPARE(state(dir.path()), QString("pending"));
+        QVERIFY(!QFileInfo::exists(currentPath(dir.path())));
+        QVERIFY(accept->isEnabled());
+        QCOMPARE(status->text(), QStringLiteral("Cannot accept candidate: Could not save an automatic project version."));
+        accept->click();
+        QCOMPARE(attempts, 2);
+        QCOMPARE(state(dir.path()), QString("accepted"));
+        QCOMPARE(read(currentPath(dir.path())), QByteArray("// candidate\n"));
+    }
+
     void draftChangedWhileConfirmingOriginal()
     {
         QTemporaryDir dir; QVERIFY(prepare(dir.path()));

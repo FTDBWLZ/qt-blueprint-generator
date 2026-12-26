@@ -340,6 +340,7 @@ Read-only snapshot
         <message><source>Cannot refresh preview: %1</source><translation>无法刷新预览：%1</translation></message>
         <message><source>Preview refreshed. Review the files before accepting.</source><translation>预览已刷新。接受前请重新检查文件。</translation></message>
         <message><source>Project consistency check failed: %1</source><translation>工程一致性检查失败：%1</translation></message>
+        <message><source>Cannot accept candidate: %1</source><translation>无法接受候选文件：%1</translation></message>
         <message><source>Cannot accept candidate: %1. Refresh the preview if files have changed.</source><translation>无法接受候选文件：%1。文件如有变化，请刷新预览。</translation></message>
         <message><source>File accepted.</source><translation>文件已接受。</translation></message>
         <message><source>Cannot reject candidate: %1</source><translation>无法拒绝候选文件：%1</translation></message>

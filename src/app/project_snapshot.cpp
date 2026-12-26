@@ -16,10 +16,7 @@
 #include <optional>
 #include <utility>
 #ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "generation/windows_path_p.h"
 #else
 #include <sys/stat.h>
 #endif
@@ -34,7 +31,7 @@ using EntryId = std::pair<quint64, quint64>;
 std::optional<EntryId> identity(const QString &absolute, bool directory)
 {
 #ifdef Q_OS_WIN
-    const QString path = QDir::toNativeSeparators(absolute);
+    const QString path = WorkspaceIo::nativeAttributePath(absolute);
     HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), FILE_READ_ATTRIBUTES,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                 OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT

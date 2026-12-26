@@ -279,6 +279,97 @@ private slots:
         QCOMPARE(EditorFixture::read(dest.filePath("Recovered/workspace/" + relative)), "// hand edited\n");
     }
 
+    void longCandidateCanBeSnapshottedBeforeAcceptance()
+    {
+        Fixture f;
+        const auto generation = "generation_" + QString(32, 'a');
+        const auto candidate = "candidates/" + generation + "/compute/" + source;
+        // Match the length that failed in a normal generated output folder.
+        f.workspace = f.path(QString(qMax<qsizetype>(1, 261 - f.path(candidate).size()), 'x'));
+        QVERIFY(f.path(candidate).size() >= 262);
+        QVERIFY(f.setup());
+        QString error;
+        QVERIFY2(ProjectScaffolder::createRuntime(plan->document, f.workspace, &error), qPrintable(error));
+        const GenerationResult generated{"compute", "offline", {{source, {}, "// long candidate\n"}}};
+        QVERIFY2(GenerationService::persistCandidate(f.workspace, generation, generated, "local", "q", &error),
+                 qPrintable(error));
+        auto review = ReviewStore::openInitial(f.workspace, generation, generated, plan->documentSha256, &error);
+        QVERIFY2(review, qPrintable(error));
+        const auto preview = GenerationService::previewCandidate(f.workspace, generation, "compute", source, &error);
+        QVERIFY2(preview, qPrintable(error));
+        QVERIFY2(f.store().save("Before accepting code", {}, false, &error), qPrintable(error));
+        QVERIFY2(GenerationService::acceptCandidate(f.workspace, *preview, false, {}, &error, &*review),
+                 qPrintable(error));
+        QCOMPARE(EditorFixture::read(f.path(formal)), "// long candidate\n");
+        Catalog list;
+        QVERIFY(f.store().list(list, &error));
+        QCOMPARE(list.versions.size(), 1);
+        Preview diff;
+        QVERIFY2(f.store().preview(list.versions.first().id, diff, &error), qPrintable(error));
+        QCOMPARE(diff.saved.value("workspace/" + candidate), "// long candidate\n");
+        QVERIFY(!diff.saved.contains("workspace/" + formal));
+    }
+
+#ifdef Q_OS_WIN
+    void longCandidateAncestorStillRejectsJunctions()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto holder = root.filePath("holder");
+        const auto target = root.filePath("target");
+        const auto deep = QString(125, 'a') + '/' + QString(125, 'b');
+        const auto relative = deep + "/alias/candidate.cpp";
+        QVERIFY(root.filePath(deep + "/alias").size() > MAX_PATH);
+        QVERIFY(QDir().mkpath(holder));
+        QVERIFY(QDir().mkpath(QFileInfo(root.filePath(deep)).absolutePath()));
+        QVERIFY(write(QDir(target).filePath("candidate.cpp"), "// original"));
+        // Create the junction with short paths, then put it beyond MAX_PATH.
+        QProcess link;
+        link.start("cmd.exe", {"/d", "/c", "mklink", "/J",
+            QDir::toNativeSeparators(QDir(holder).filePath("alias")), QDir::toNativeSeparators(target)});
+        QVERIFY(link.waitForFinished());
+        if (link.exitCode() != 0) QSKIP("Windows junction creation unavailable");
+        const bool moved = QDir().rename(holder, root.filePath(deep));
+        const bool exists = QFileInfo::exists(root.filePath(relative));
+        const bool allowed = WorkspaceIo::checkPath(root.path(), relative, nullptr);
+        const auto alias = QDir(moved ? root.filePath(deep) : holder).filePath("alias");
+        const auto extended = QStringLiteral("\\\\?\\") + QDir::toNativeSeparators(alias);
+        QVERIFY(RemoveDirectoryW(reinterpret_cast<LPCWSTR>(extended.utf16())));
+        QVERIFY(moved && exists);
+        QVERIFY(!allowed);
+        QCOMPARE(EditorFixture::read(QDir(target).filePath("candidate.cpp")), "// original");
+    }
+
+    void longSourceStillRejectsHardLinks()
+    {
+        Fixture f;
+        QVERIFY(f.setup());
+        QVERIFY(ProjectScaffolder::createRuntime(plan->document, f.workspace));
+        const auto folder = f.path("generated-project/src/") + QString(120, 'a') + '/' + QString(120, 'b');
+        const auto file = folder + QStringLiteral("/模块 校准.cpp");
+        QVERIFY(file.size() > MAX_PATH);
+        QVERIFY(write(file, "// original"));
+        QString error;
+        QVERIFY2(f.store().save("Long source", {}, true, &error), qPrintable(error));
+        Catalog catalog;
+        QVERIFY(f.store().list(catalog, &error));
+        QCOMPARE(catalog.versions.size(), 1);
+        Preview preview;
+        QVERIFY(f.store().preview(catalog.versions.first().id, preview, &error));
+        QTemporaryDir destination;
+        QString restored;
+        QVERIFY2(f.store().restore(preview, destination.path(), "Copy", restored, &error), qPrintable(error));
+        QCOMPARE(EditorFixture::read(destination.filePath("Copy/workspace/" + QDir(f.workspace).relativeFilePath(file))),
+                 "// original");
+        const auto outside = f.root.filePath("external.cpp");
+        const auto extended = QStringLiteral("\\\\?\\") + QDir::toNativeSeparators(file);
+        QVERIFY(CreateHardLinkW(reinterpret_cast<LPCWSTR>(outside.utf16()),
+                                reinterpret_cast<LPCWSTR>(extended.utf16()), nullptr));
+        QVERIFY(!f.store().save("Linked", {}, false, &error));
+        QCOMPARE(EditorFixture::read(outside), "// original");
+    }
+#endif
+
     void refusesAncestorLinkEvenWhenItPointsToOriginalTree()
     {
         Fixture f;

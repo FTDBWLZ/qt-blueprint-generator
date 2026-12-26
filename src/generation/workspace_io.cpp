@@ -12,10 +12,7 @@
 #include <memory>
 #include <vector>
 #ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "generation/windows_path_p.h"
 #endif
 
 namespace WorkspaceIo {
@@ -49,7 +46,7 @@ bool checkPath(const QString &workspace, const QString &relative, QString *error
         const QFileInfo info(cursor);
         bool link = info.isSymbolicLink();
 #ifdef Q_OS_WIN
-        const QString native = QDir::toNativeSeparators(cursor);
+        const QString native = nativeAttributePath(cursor);
         const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(native.utf16()));
         link = link || (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT));
 #endif
