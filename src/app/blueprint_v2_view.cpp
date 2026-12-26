@@ -13,7 +13,9 @@
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QEvent>
+#include <QLoggingCategory>
 #include <QFocusEvent>
 #include <QFontMetricsF>
 #include <QGraphicsLineItem>
@@ -1516,8 +1518,13 @@ private:
     QRectF m_labelRect;
 };
 
+Q_LOGGING_CATEGORY(routeTiming, "blueprint.canvas.routing", QtWarningMsg)
+
 void V2GraphicsScene::reroute()
 {
+    QElapsedTimer elapsed;
+    if (routeTiming().isDebugEnabled())
+        elapsed.start();
     m_timer.stop();
     RouterCards cards;
     QVector<V2EdgeItem *> edges;
@@ -1533,6 +1540,8 @@ void V2GraphicsScene::reroute()
     for (auto *edge : edges)
         if (!edge->updateEndpoints(cards, routes)) blocked = true;
     m_warning->setVisible(blocked);
+    if (elapsed.isValid())
+        qCDebug(routeTiming) << "edges" << edges.size() << "ns" << elapsed.nsecsElapsed();
 }
 
 void V2GraphicsScene::helpEvent(QGraphicsSceneHelpEvent *event)

@@ -555,6 +555,17 @@ endforeach()
 qt_add_executable(tst_blueprint_v2_canvas tst_blueprint_v2_canvas.cpp)
 target_link_libraries(tst_blueprint_v2_canvas PRIVATE BlueprintEditorCore Qt6::Test)
 if(TARGET blueprint_v2_reader)
+    # Run manually in a fresh process for each input, outside the normal CTest workload.
+    add_executable(benchmark_blueprint_v2 EXCLUDE_FROM_ALL benchmark_blueprint_v2.cpp)
+    target_link_libraries(benchmark_blueprint_v2 PRIVATE BlueprintEditorCore Qt6::Test)
+    if(WIN32)
+        target_link_libraries(benchmark_blueprint_v2 PRIVATE psapi)
+    endif()
+    add_dependencies(benchmark_blueprint_v2 blueprint_v2_reader)
+    target_compile_definitions(benchmark_blueprint_v2 PRIVATE
+        V2_EDITOR_TRUST_FILE="${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor/trust.json"
+        V2_READER_ENTRY="${reader_output}/tools/schema-contracts/blueprint-reader-cli.js"
+        V2_NODE_EXECUTABLE="${BLUEPRINT_NODE_EXECUTABLE}")
     add_dependencies(tst_blueprint_v2_canvas blueprint_v2_reader)
     target_compile_definitions(tst_blueprint_v2_canvas PRIVATE
         V2_EDITOR_TRUST_FILE="${PROJECT_SOURCE_DIR}/examples/blueprint-v2-editor/trust.json"
